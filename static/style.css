@@ -435,15 +435,18 @@ tr:last-child td { border-bottom: none; }
 .more { color: var(--ink-2); white-space: nowrap; cursor: help; border-bottom: 1px dotted #b3b1ac; }
 
 /* ---------- 案件頁時限清單 ---------- */
-.deadlines { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); column-gap: 32px; }
-.dl { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line-soft); font-size: 14px; }
-.dl-name { color: var(--ink); }
-.dl-state { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 13px; white-space: nowrap; }
-.dl-state svg { width: 14px; height: 14px; }
-.dl-state small { margin-left: 6px; font-size: 12px; }
-.dl-done .dl-name { color: var(--muted); }
+.deadlines { list-style: none; margin: 0; padding: 0; }
+.dl { display: grid; grid-template-columns: minmax(0, 1fr) auto 64px; align-items: center; column-gap: 20px; padding: 11px 0; border-bottom: 1px solid var(--line-soft); font-size: 14px; }
+.dl:first-child { border-top: 1px solid var(--line-soft); }
+.dl-name { color: var(--ink); min-width: 0; }
+.dl-state { display: inline-flex; align-items: center; justify-content: flex-end; gap: 5px; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.dl-state svg, .dl-done-line svg { width: 14px; height: 14px; flex: none; }
+.dl-due { color: var(--muted); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+.dl-due::before { content: "期限 "; }
 .dl-overdue .dl-state { color: var(--tag-red); font-weight: 600; }
 .dl-warn .dl-state { color: var(--tag-yellow); font-weight: 600; }
+.dl-empty .dl-name { color: var(--muted); }
+.dl-done-line { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; color: var(--muted); font-size: 13px; }
 
 /* ---------- 標籤：全圓膠囊 ---------- */
 .pill {
