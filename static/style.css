@@ -910,6 +910,6 @@ fieldset.person { background: var(--card); margin: 0; padding: 16px; }
 .home h1 em { color: #7d8aa3; }
 :is(.home, .login-page) .btn:not(.ghost) { background: var(--navy); border-color: var(--navy); color: #fff; }
 :is(.home, .login-page) .btn:not(.ghost):hover { background: #2a3d63; border-color: #2a3d63; }
-.home .steps li:nth-child(3)::before { background: var(--navy); border-color: var(--navy); }
-.home .steps li::before { color: var(--navy); }
+.home .steps li:nth-child(3)::before { background: var(--navy); border-color: var(--navy); color: #fff; }
+.home .steps li:not(:nth-child(3))::before { color: var(--navy); }
 .login-page h1, .login-page h2 { color: var(--navy); }
