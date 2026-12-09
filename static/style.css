@@ -889,3 +889,16 @@ fieldset.person { background: var(--card); margin: 0; padding: 16px; }
 .sign-who { margin: 0 0 16px; color: var(--muted); font-size: 13px; }
 .sign-img { display: block; max-width: 140px; height: auto; margin-top: 6px; border-bottom: 1px solid var(--line); }
 @media print { .sign-dialog { display: none; } }
+
+/* ---------- 表單對話框：清單只放紀錄，新增另開視窗 ---------- */
+.modal { border: none; border-radius: 20px; padding: 0; width: min(480px, calc(100vw - 32px)); color: var(--ink);
+  box-shadow: 0 24px 60px rgba(26, 26, 25, .18); }
+.modal::backdrop { background: rgba(26, 26, 25, .35); }
+.modal-box { padding: 24px; margin: 0; }
+.modal-box h2 { margin: 0 0 4px; }
+.modal-box .hint { margin: 0 0 16px; }
+.modal-actions { justify-content: flex-end; margin-top: 20px; }
+.add-btn { gap: 6px; }
+.add-btn svg { width: 14px; height: 14px; }
+.overview .card > .add-btn { width: auto; display: inline-flex; margin: 10px 12px 12px 32px; }
+@media print { .modal { display: none; } }

@@ -155,6 +155,7 @@
 
   <aside class="overview" aria-label="案件紀錄">
     {{ overview_head("案件紀錄") }}
+    {% set can_contact = me.role in ['worker', 'intern', 'window'] and case.status not in ['已結案', '已轉派'] %}
     <section class="card" id="contacts">
       <h2>聯繫紀錄</h2>
       <ul class="timeline">
@@ -166,18 +167,9 @@
         </li>
         {% else %}<li class="muted">尚無聯繫紀錄</li>{% endfor %}
       </ul>
-      {% if me.role in ['worker', 'intern', 'window'] and case.status not in ['已結案', '已轉派'] %}
-      <form method="post" action="{{ url_for('contact_add', cid=case._id) }}" class="mt-2"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-        <div class="cols-2 row">
-          <div><label>時間</label><input type="datetime-local" name="at" value="{{ now_value }}" required></div>
-          <div><label>方式</label><select name="method">{% for m in codes.CONTACT_METHODS %}<option>{{ m }}</option>{% endfor %}</select></div>
-          <div><label>對象</label><input type="text" name="target" placeholder="母、父…" required></div>
-          <div><label>結果</label><select name="result" id="contact-result">{% for r in codes.CONTACT_RESULTS %}<option>{{ r }}</option>{% endfor %}</select></div>
-        </div>
-        <div id="appointment-box"><label>約定訪視日期</label><input type="date" name="appointment"></div>
-        <div class="my-1"><label>備註</label><input type="text" name="note"></div>
-        <button class="btn small">新增聯繫紀錄</button>
-      </form>
+      {% if can_contact %}
+      <button type="button" class="btn small ghost add-btn" data-open="contact-dialog">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>新增聯繫紀錄</button>
       {% endif %}
     </section>
 
@@ -209,6 +201,27 @@
     </section>
   </aside>
 </div>
+
+{% if can_contact %}
+<dialog id="contact-dialog" class="modal" aria-labelledby="contact-title">
+  <form method="post" action="{{ url_for('contact_add', cid=case._id) }}" class="modal-box"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <h2 id="contact-title">新增聯繫紀錄</h2>
+    <p class="hint">{{ case.case_no }}・約訪、改期、未接或拒訪都要記下來。</p>
+    <div class="cols-2 row">
+      <div><label for="c-at">時間</label><input type="datetime-local" name="at" id="c-at" value="{{ now_value }}" required></div>
+      <div><label for="c-method">方式</label><select name="method" id="c-method">{% for m in codes.CONTACT_METHODS %}<option>{{ m }}</option>{% endfor %}</select></div>
+      <div><label for="c-target">對象</label><input type="text" name="target" id="c-target" placeholder="母、父…" required></div>
+      <div><label for="contact-result">結果</label><select name="result" id="contact-result">{% for r in codes.CONTACT_RESULTS %}<option>{{ r }}</option>{% endfor %}</select></div>
+    </div>
+    <div id="appointment-box" class="mt-1"><label for="c-appt">約定訪視日期</label><input type="date" name="appointment" id="c-appt"></div>
+    <div class="mt-1"><label for="c-note">備註</label><input type="text" name="note" id="c-note"></div>
+    <div class="btn-row modal-actions">
+      <button type="button" class="btn ghost" data-close>取消</button>
+      <button class="btn">儲存</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
 {% endblock %}
 {% block scripts %}
 <script>
@@ -219,5 +232,12 @@
     result.addEventListener("change", toggle);
     toggle();
   }
+  // 「新增」按鈕打開表單對話框；取消或按 Esc 關閉
+  document.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => {
+    const d = document.getElementById(b.dataset.open);
+    d.showModal();
+    d.querySelector("input[type=text]")?.focus();
+  }));
+  document.querySelectorAll("dialog [data-close]").forEach((b) => b.addEventListener("click", () => b.closest("dialog").close()));
 </script>
 {% endblock %}
