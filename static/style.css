@@ -913,3 +913,20 @@ fieldset.person { background: var(--card); margin: 0; padding: 16px; }
 .home .steps li:nth-child(3)::before { background: var(--navy); border-color: var(--navy); color: #fff; }
 .home .steps li:not(:nth-child(3))::before { color: var(--navy); }
 .login-page h1, .login-page h2 { color: var(--navy); }
+
+/* ---------- 手機版表格：一列一張小卡，欄名在左、內容在右，不再左右超出畫面 ---------- */
+@media (max-width: 720px) {
+  table.stack, table.stack > tbody, table.stack > thead { display: block; }
+  table.stack tr.stack-head { display: none; }
+  table.stack tr { display: block; padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
+  table.stack tr:last-child { border-bottom: none; }
+  /* 格子裡常混著文字、標籤與換行，用左側留白放欄名，內容照原本方式排 */
+  table.stack td { display: block; position: relative; border: none; padding: 4px 0 4px 96px; min-height: 28px; }
+  table.stack td::before { content: attr(data-label); position: absolute; left: 0; top: 6px; width: 84px;
+    color: var(--muted); font-size: 13px; line-height: 1.4; }
+  table.stack td[colspan] { padding-left: 0; }
+  table.stack td[colspan]::before { content: none; }
+  table.stack td > :is(input, select) { width: 100%; min-width: 0; }
+  /* 沒有套到小卡的表格（例如評估表）就在卡片裡左右滑動，不撐開整頁 */
+  main table:not(.stack):not(.case-table) { display: block; overflow-x: auto; }
+}

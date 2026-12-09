@@ -290,3 +290,18 @@ document.querySelectorAll("aside.overview").forEach((panel) => {
   refresh();
   new MutationObserver(refresh).observe(panel, { childList: true, subtree: true });
 });
+
+// ---------- 手機版表格：每一列改成一張小卡，欄名寫在每格前面 ----------
+// 依表頭替每一格加上 data-label；之後用「新增一筆」複製出來的列會一起帶著欄名
+document.querySelectorAll("main table").forEach((t) => {
+  if (t.closest(".overview") || t.matches(".case-table, .assess-table, .compare-table")) return;
+  const head = [...t.rows].find((r) => r.querySelector("th"));
+  if (!head) return;
+  const names = [...head.cells].map((c) => c.textContent.trim());
+  [...t.rows].forEach((r) => {
+    if (r === head) return;
+    [...r.cells].forEach((c, i) => { if (!c.colSpan || c.colSpan === 1) c.dataset.label = names[i] || ""; });
+  });
+  head.classList.add("stack-head");
+  t.classList.add("stack");
+});
