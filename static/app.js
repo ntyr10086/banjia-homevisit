@@ -32,11 +32,10 @@ if (socket) {
   // 新警示：保護情事、脆弱需求、求救、逾時未報平安
   socket.on("alert_new", (a) => {
     showToast(`【${a.type}】${a.case_no}：${a.message}`, a.level === "danger" ? "danger" : "warn");
-    const badge = document.getElementById("alert-badge");
-    if (badge) {
+    document.querySelectorAll("#alert-badge, .js-alert-badge").forEach((badge) => {
       badge.innerText = Number(badge.innerText || 0) + 1;
       badge.classList.remove("is-hidden");
-    }
+    });
     const list = document.getElementById("live-alerts");
     if (list) {
       const empty = list.querySelector(".empty");
@@ -171,8 +170,9 @@ async function ackAlert(id, btn) {
     }))
     .then(() => {
       btn.outerHTML = '<span class="pill ok">已簽收</span>';
-      const badge = document.getElementById("alert-badge");
-      if (badge) badge.innerText = Math.max(0, Number(badge.innerText) - 1);
+      document.querySelectorAll("#alert-badge, .js-alert-badge").forEach((badge) => {
+        badge.innerText = Math.max(0, Number(badge.innerText) - 1);
+      });
     })
     .catch((err) => {
       btn.disabled = false;
@@ -203,6 +203,12 @@ function sendSOS(sid) {
   socket.emit("sos", { sid: sid });
   const row = document.getElementById("my-outing-" + sid);
   if (row) row.querySelector(".pill").outerHTML = '<span class="pill danger blink">已求救</span>';
+  const bar = document.getElementById("outing-bar");
+  if (bar) {
+    bar.querySelector("b").firstChild.textContent = "已求救・";
+    bar.querySelector(".live").classList.add("is-alert");
+    bar.querySelector("[data-sos]").outerHTML = '<span class="pill-btn sos">已求救</span>';
+  }
 }
 
 // 需要再確認一次的表單（例如重設展示資料）
@@ -226,7 +232,7 @@ document.querySelector("[data-back]")?.addEventListener("click", (e) => {
     history.back();
   }
 });
-document.querySelector("[data-print]")?.addEventListener("click", () => window.print());
+document.querySelectorAll("[data-print]").forEach((b) => b.addEventListener("click", () => window.print()));
 
 // 右側總覽欄：點分組標題收合／展開；收合狀態記在 localStorage，換頁回來還在
 document.querySelectorAll("aside.overview").forEach((panel) => {
@@ -305,3 +311,84 @@ document.querySelectorAll("main table").forEach((t) => {
   head.classList.add("stack-head");
   t.classList.add("stack");
 });
+
+// ---------- 手機版「我的」：從底部滑出的選單（列印、登出、主管的個資稽核） ----------
+const meSheet = document.getElementById("me-sheet");
+document.querySelector("[data-open-me]")?.addEventListener("click", () => meSheet?.showModal());
+document.querySelector("[data-close-me]")?.addEventListener("click", () => meSheet?.close());
+meSheet?.addEventListener("click", (e) => { if (e.target === meSheet) meSheet.close(); });  // 點背景關閉
+
+// ---------- 手機版長表單：一次填一部分（關懷訪視紀錄表） ----------
+// 每個 fieldset 是一步，最後一步是摘要與送出；只在手機寬度啟用，電腦版維持一整頁
+const stepForm = document.querySelector("form[data-steps]");
+if (stepForm && matchMedia("(max-width: 820px)").matches) {
+  const steps = [...stepForm.querySelectorAll("fieldset, [data-step-final]")];
+  const bar = document.createElement("div");
+  bar.className = "step-bar";
+  bar.innerHTML = '<div class="step-prog" aria-hidden="true"></div><p class="step-label" aria-live="polite"></p>' +
+    '<div class="step-btns"><button type="button" class="btn ghost" data-prev>上一步</button><button type="button" class="btn" data-next>下一步</button></div>';
+  document.body.append(bar);                                           // 放在 body：表單有進場動畫，fixed 會跟著跑掉
+  stepForm.classList.add("is-stepped");
+  const prog = bar.querySelector(".step-prog");
+  prog.innerHTML = steps.map(() => "<span></span>").join("");
+  let cur = 0;
+  const usable = (el) => !el.closest(".is-hidden");                      // 跳題後被藏起來的部分不算
+  const show = (i) => {
+    cur = i;
+    steps.forEach((s, k) => s.classList.toggle("step-on", k === i));
+    stepForm.querySelectorAll(":scope > .card, #detail-part > .card").forEach((c) =>
+      c.classList.toggle("step-on", c.contains(steps[i])));
+    const live = steps.filter(usable);
+    const n = live.indexOf(steps[i]);
+    [...prog.children].forEach((d, k) => d.classList.toggle("f", k <= n));
+    [...prog.children].forEach((d, k) => d.classList.toggle("is-hidden", k >= live.length));
+    const name = steps[i].querySelector("legend")?.textContent.replace(/^[一二三四五六七八九十]+、/, "") || "訪視摘要與送出";
+    bar.querySelector(".step-label").textContent = `第 ${n + 1} 步，共 ${live.length} 步・${name}`;
+    bar.querySelector("[data-prev]").disabled = n === 0;
+    bar.querySelector("[data-next]").classList.toggle("is-hidden", n === live.length - 1);
+    window.scrollTo({ top: 0 });
+  };
+  const move = (dir) => {
+    if (dir > 0) {                                                      // 往下一步前先檢查這一步的必填
+      const bad = [...steps[cur].querySelectorAll("input, select, textarea")].find((f) => usable(f) && !f.checkValidity());
+      if (bad) { bad.reportValidity(); return; }
+    }
+    let i = cur + dir;
+    while (steps[i] && !usable(steps[i])) i += dir;
+    if (steps[i]) show(i);
+  };
+  bar.querySelector("[data-prev]").addEventListener("click", () => move(-1));
+  bar.querySelector("[data-next]").addEventListener("click", () => move(1));
+  // 送出時若有藏在別步的必填沒填，跳到那一步
+  stepForm.addEventListener("invalid", (e) => {
+    const i = steps.findIndex((s) => s.contains(e.target));
+    if (i >= 0 && i !== cur) show(i);
+  }, true);
+  show(0);
+}
+
+// 等第下拉在手機上改成分段按鈕（原本的下拉仍在，只是看不到，送出與檢查都照舊）
+if (matchMedia("(max-width: 820px)").matches) {
+  document.querySelectorAll("select.grade").forEach((sel) => {
+    const seg = document.createElement("div");
+    seg.className = "seg";
+    seg.setAttribute("role", "group");
+    [...sel.options].filter((o) => o.value).forEach((o) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = o.textContent;
+      b.dataset.v = o.value;
+      b.setAttribute("aria-pressed", "false");
+      if (Number(o.value) >= 3) b.classList.add("bad");
+      b.addEventListener("click", () => {
+        sel.value = o.value;
+        sel.dispatchEvent(new Event("change", { bubbles: true }));
+        sel.classList.add("seg-source");                                  // 頁面自己的腳本會改 className，再補回來
+        seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      });
+      seg.append(b);
+    });
+    sel.classList.add("seg-source");
+    sel.after(seg);
+  });
+}

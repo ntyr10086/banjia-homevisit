@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 {% block title %}關懷訪視紀錄表{% endblock %}
+{% block body_class %}is-task{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>關懷訪視紀錄表・第 {{ seq }} 次</h1>
   <p>{{ case.case_no }}・{{ case.case_type }}。訪視後一週內完成；評為「不佳」或「極差」的項目要寫說明。</p></div></div>
 
-<form method="post" id="visit-form"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+<form method="post" id="visit-form" data-steps><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
   {% if form.recording_id %}<input type="hidden" name="recording_id" value="{{ form.recording_id }}">
   <div class="notice">訪視摘要已從錄音逐字稿整理帶入，請確認內容正確再送出；其他欄位仍需依現場觀察填寫。</div>{% endif %}
   <section class="card">
@@ -96,7 +97,7 @@
     </section>
   </div>
 
-  <section class="card">
+  <section class="card" data-step-final>
     <label>訪視摘要（客觀陳述、只寫重點）</label>
     <textarea name="summary" required>{{ form.summary }}</textarea>
     <label class="mt-2" for="interval_note">加訪原因 <small class="muted">與前一次訪視間隔不到 1 週時必填</small></label>
