@@ -42,12 +42,12 @@
       {% for r in rows %}
       {% set st = r.p.tasks|rejectattr('state', 'eq', 'done')|map(attribute='state')|list %}
       <tr class="{{ 'is-overdue' if 'overdue' in st else ('is-soon' if 'warn' in st) }}">
-        <td><a class="case-no" href="{{ url_for('case_detail', cid=r.case._id) }}">{{ r.case.case_no }}</a><br><small>派案 {{ r.case.dispatch_date[:10] }}</small></td>
-        <td>{{ r.case.case_type }}</td>
-        {% if me.role != 'worker' %}<td class="hide-sm">{{ r.worker }}</td>{% endif %}
-        <td>{{ status_dot(r.case.status) }}</td>
+        <td class="c-no"><a class="case-no" href="{{ url_for('case_detail', cid=r.case._id) }}">{{ r.case.case_no }}</a><br><small>派案 {{ r.case.dispatch_date[:10] }}</small></td>
+        <td class="c-type">{{ r.case.case_type }}</td>
+        {% if me.role != 'worker' %}<td class="hide-sm c-worker">{{ r.worker }}</td>{% endif %}
+        <td class="c-status">{{ status_dot(r.case.status) }}</td>
         <td class="visits">{{ r.p.visit_count }}/{{ r.p.target }}</td>
-        <td>
+        <td class="c-next">
           {% if r.case.status in ['已結案', '已轉派'] %}<small class="muted">—</small>
           {% elif not r.p.tasks|selectattr('state', 'ne', 'done')|list and not r.p.pending_review %}<small class="muted">無待辦</small>
           {% else %}{{ next_step(r.p.tasks, r.p.pending_review|length) }}

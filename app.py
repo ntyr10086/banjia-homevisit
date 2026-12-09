@@ -141,8 +141,15 @@ def push_alert(atype, case, message, items=None, visit_id=None, level="danger", 
 def inject_globals():
     user = current_user()
     pending = db.alerts.count({"status": "待簽收"}) if user and user["role"] in ("window", "supervisor") else 0
+    # 手機版底部的外訪中列：關訪員自己建立的、或實習生同行中的外訪
+    outing = None
+    if user and user["role"] in ("worker", "intern"):
+        key = "worker_id" if user["role"] == "worker" else "companion_id"
+        mine = [o for o in db.safety_checks.find({"status": {"$in": ["外訪中", "逾時未回報", "求救"]}},
+                                                 sort=("depart_at", -1)) if o.get(key) == user["_id"]]
+        outing = mine[0] if mine else None
     return {"me": user, "codes": codes, "pending_alerts": pending, "db_backend": db.backend,
-            "user_name": user_name, "mask_name": mask_name}
+            "user_name": user_name, "mask_name": mask_name, "my_outing": outing}
 
 
 # ================================================================ 個資遮罩與查看稽核
