@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% from "_custody.html" import sections, party_block, child_block, opt %}
+{% block title %}社工訪視報告{% endblock %}
+{% block content %}
+{% set d = r.data %}
+<div class="page-head"><div>
+  <h1>社工訪視（調查）報告</h1>
+  <p>依法院「社工訪視（調查）報告之統一參考指標及格式」。可以分次填寫、隨時儲存草稿；送出後交主管覆核。{% if r.status == '退回修改' %}<b>主管已退回，請依意見修改後再送出。</b>{% endif %}</p>
+</div></div>
+
+{# 分段頁籤：點了跳到那一部分，數字是已填題數 #}
+<nav class="stats cf-tabs" aria-label="報告各部分">
+  {% for anchor, tab, title, secs in cf.PARTS %}
+  {% set done, total = cf.filled_count(r, secs) %}
+  <a class="stat" href="#{{ anchor }}" data-part="{{ anchor }}" data-s="全部"><small>{{ tab }}</small><b>{{ done }}/{{ total }}</b></a>
+  {% endfor %}
+</nav>
+
+<form method="post" id="custody-form" class="cf-form"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+
+  <section class="card cf-part" id="head">
+    <h2>報告首頁</h2>
+    {{ sections(cf.PARTS[0][3], d) }}
+  </section>
+
+  <section class="card cf-part" id="p1">
+    <h2>第一部分：訪視對象基本資料與聯繫過程</h2>
+    <fieldset>
+      <legend>（一）聲請人／相對人／其他關係人</legend>
+      <p class="hint">身分證統一編號不在系統登錄，請依格式另以適當方式保管。標「保密」的欄位請注意有無保密必要。</p>
+      <div class="repeat-list" id="party-list">
+        {% for p in (r.parties or [{}, {}]) %}{{ party_block(p, cf, loop.index) }}{% endfor %}
+      </div>
+      <button type="button" class="btn small ghost" data-add="party">新增關係人</button>
+    </fieldset>
+    <fieldset>
+      <legend>（一）未成年子女</legend>
+      <div class="repeat-list" id="child-list">
+        {% for c in (r.children or [{}]) %}{{ child_block(c, cf, loop.index) }}{% endfor %}
+      </div>
+      <button type="button" class="btn small ghost" data-add="child">新增子女</button>
+    </fieldset>
+    <fieldset>
+      <legend>（二）聯繫紀錄</legend>
+      <table class="cf-contacts" id="contact-table">
+        <thead><tr><th>日期</th><th>方式</th><th>對象</th><th>聯繫內容</th><th>約定訪視地點</th></tr></thead>
+        <tbody>
+        {% for ct in (r.contacts + [{}, {}])[:[r.contacts|length + 1, 3]|max] %}
+        <tr>
+          <td><input type="date" name="ct_date" value="{{ ct.date }}" aria-label="日期"></td>
+          <td><select name="ct_method" aria-label="方式">{{ opt(cf.CONTACT_METHODS, ct.method, '選擇') }}</select></td>
+          <td><select name="ct_target" aria-label="對象">{{ opt(cf.CONTACT_TARGETS, ct.target, '選擇') }}</select></td>
+          <td><input type="text" name="ct_content" value="{{ ct.content }}" placeholder="例：傍晚聯繫成功" aria-label="聯繫內容"></td>
+          <td><input type="text" name="ct_place" value="{{ ct.place }}" aria-label="約定訪視地點"></td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      <button type="button" class="btn small ghost mt-1" data-add="contact">新增一筆</button>
+    </fieldset>
+    {{ sections(cf.PARTS[1][3], d) }}
+  </section>
+
+  <section class="card cf-part" id="p2" data-by-type="p2">
+    <h2>第二部分：酌定親權／會面探視的訪視事項及評估</h2>
+    {{ sections(cf.PARTS[2][3], d) }}
+  </section>
+
+  <section class="card cf-part" id="p3" data-by-type="p3">
+    <h2>第三部分：改定親權／會面探視的訪視事項及評估</h2>
+    {{ sections(cf.PARTS[3][3], d) }}
+  </section>
+
+  <section class="card cf-part" id="p4">
+    <h2>第四部分：未成年子女訪視內容與評估 <span class="secret-tag">密封</span></h2>
+    <div class="notice">這一部分列印時會另外成冊，單獨以信封密封隨報告陳交法院；系統內只有撰寫社工與主管看得到。</div>
+    {{ sections(cf.PARTS[4][3], d) }}
+  </section>
+
+  <section class="card cf-part" id="p5">
+    <h2>第五部分：綜合評估及具體建議</h2>
+    {{ sections(cf.PARTS[5][3], d) }}
+  </section>
+
+  <section class="card cf-part" id="p6">
+    <h2>第六部分：檢附的相關資料</h2>
+    {{ sections(cf.PARTS[6][3], d) }}
+    <p class="hint">填表人：{{ me.name }}（{{ codes.ROLES[me.role] }}）・填表日期：{{ today }}</p>
+  </section>
+
+  <div class="cf-actions">
+    <button class="btn" name="action" value="submit">送主管覆核</button>
+    <button class="btn ghost" name="action" value="draft" formnovalidate>儲存草稿</button>
+    <a href="{{ url_for('custody_list') }}">取消</a>
+    <span class="hint cf-type-hint" id="type-hint"></span>
+  </div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+
+  // 依訪視類型只顯示要填的那一部分：酌定 → 第二部分，改定 → 第三部分；還沒選就兩部分都顯示
+  const BY_TYPE = {{ cf.PART_BY_TYPE|tojson }};
+  function syncType() {
+    const t = ($("input[name=visit_type]:checked") || {}).value;
+    const want = BY_TYPE[t];
+    $$("[data-by-type]").forEach((s) => s.classList.toggle("is-hidden", !!want && s.dataset.byType !== want));
+    $$(".cf-tabs [data-part=p2], .cf-tabs [data-part=p3]").forEach((a) => a.classList.toggle("is-hidden", !!want && a.dataset.part !== want));
+    // 親權類只填親權建議、會面探視類只填會面建議
+    const sec = { custody: t && !t.includes("親權"), visitation: t && !t.includes("會面") };
+    $$("[data-sec]").forEach((f) => f.classList.toggle("is-hidden", !!sec[f.dataset.sec]));
+    $("#type-hint").textContent = want ? "" : "選擇訪視類型後，只會留下需要填的評估部分";
+  }
+  $$("input[name=visit_type]").forEach((r) => r.addEventListener("change", syncType));
+  syncType();
+
+  // 新增關係人／子女／聯繫紀錄：複製第一筆並清空
+  document.addEventListener("click", (e) => {
+    const kind = e.target.dataset.add;
+    if (!kind) return;
+    if (kind === "contact") {
+      const body = $("#contact-table tbody");
+      const row = body.rows[0].cloneNode(true);
+      $$("input, select", row).forEach((i) => (i.value = ""));
+      body.appendChild(row);
+      return;
+    }
+    const list = $(kind === "party" ? "#party-list" : "#child-list");
+    const block = list.firstElementChild.cloneNode(true);
+    $$("input, select", block).forEach((i) => (i.value = ""));
+    $(".person-no", block).textContent = list.children.length + 1;
+    list.appendChild(block);
+    $("input", block).focus();
+  });
+
+  // 頁籤跟著捲動標示目前所在部分
+  const tabs = $$(".cf-tabs .stat");
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((en) => {
+      if (en.isIntersecting) tabs.forEach((t) => t.classList.toggle("on", t.dataset.part === en.target.id));
+    });
+  }, { rootMargin: "-30% 0px -60% 0px" });
+  $$(".cf-part").forEach((s) => io.observe(s));
+
+  // 有改過還沒存就離開，先提醒
+  let dirty = false;
+  $("#custody-form").addEventListener("input", () => (dirty = true));
+  $("#custody-form").addEventListener("submit", () => (dirty = false));
+  window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+</script>
+{% endblock %}

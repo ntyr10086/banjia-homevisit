@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}風險回報{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>風險回報與警示</h1>
+  <p>保護情事、脆弱需求、拒訪、外訪逾時與求救都集中在這裡。本頁會即時更新。</p></div></div>
+<section class="card">
+  <table>
+    <tr><th>類型</th><th>案號</th><th>內容</th><th>回報</th><th>期限</th><th>狀態</th></tr>
+    {% for a in items %}
+    <tr id="alert-{{ a._id }}">
+      <td><span class="pill {{ a.level }}">{{ a.type }}</span></td>
+      <td><a href="{{ url_for('case_detail', cid=a.case_id) }}">{{ a.case_no }}</a></td>
+      <td>{{ a.message }}</td>
+      <td><small>{{ a.created_at }}<br>{{ a.by }}</small></td>
+      <td><small class="{{ 'grade-4' if a.status == '待簽收' and a.due_at < now_s }}">{{ a.due_at }}</small></td>
+      <td>{% if a.status == '已簽收' %}<span class="pill ok">{{ a.ack_by }} 已簽收</span><br><small>{{ a.ack_at }}</small>
+          {% if a.ack_signature %}<br><img class="sign-img" src="{{ a.ack_signature }}" alt="{{ a.ack_by }} 的簽名">{% endif %}
+          {% if a.reported_to %}<br><small>已通報：{{ a.reported_to }}<br>{{ a.reported_at }}</small>{% endif %}
+          {% if a.report_note %}<br><small class="muted">{{ a.report_note }}</small>{% endif %}
+        {% elif a.type == '保護情事' %}
+        <form method="post" action="{{ url_for('alert_ack', aid=a._id) }}" class="ack-form" data-sign-form><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+          <input type="hidden" name="signature">
+          <label for="to-{{ a._id }}">已通報對象</label>
+          <select name="reported_to" id="to-{{ a._id }}" required><option value="">請選擇</option>{% for t in codes.REPORT_TARGETS %}<option>{{ t }}</option>{% endfor %}</select>
+          <label for="at-{{ a._id }}">通報時間</label>
+          <input type="datetime-local" name="reported_at" id="at-{{ a._id }}" required>
+          <label for="note-{{ a._id }}">通報單號或備註</label>
+          <input type="text" name="report_note" id="note-{{ a._id }}" placeholder="選填">
+          <button class="btn small mt-1" data-sign="請確認已完成法定通報，並在框內手寫簽名。">確認已通報，簽名簽收</button>
+        </form>
+        {% else %}<button class="btn small" data-ack="{{ a._id }}">簽收</button>{% endif %}</td>
+    </tr>
+    {% else %}<tr><td colspan="6" class="muted">沒有回報紀錄</td></tr>{% endfor %}
+  </table>
+</section>
+<div class="notice mt-2">在系統簽名簽收代表窗口已知悉並負責後續追蹤，不等於法定通報。疑似保護情事要依《兒童及少年福利與權益保障法》第 53 條，知悉後 24 小時內向主管機關通報，所以簽收保護情事時要一併填寫已通報的時間與對象。有立即危險請撥打 113 或 110。</div>
+{% endblock %}

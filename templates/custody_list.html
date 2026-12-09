@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_pill %}
+{% block title %}社工訪視報告{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>社工訪視（調查）報告</h1>
+    <p>法院囑託的酌定／改定親權、會面探視訪視。{% if me.role == 'supervisor' %}全部社工的報告，送出後由你覆核。{% else %}你撰寫的報告，送出後由主管覆核。{% endif %}</p></div>
+  {% if me.role == 'worker' %}<a class="btn" href="{{ url_for('custody_new') }}">新增報告</a>{% endif %}
+</div>
+
+<section class="card">
+  {% set waiting = items|selectattr('status', 'eq', '待主管覆核')|list|length %}
+  {% set back = items|selectattr('status', 'eq', '退回修改')|list|length %}
+  <div class="list-head">
+    <h2>全部報告 <small>{{ items|length }} 份</small></h2>
+    <div class="list-summary">
+      {% if back %}<span class="sum sum-over">{{ back }} 份退回修改</span>{% endif %}
+      {% if waiting %}<span class="sum sum-soon">{{ waiting }} 份待主管覆核</span>{% endif %}
+      {% if not back and not waiting %}<span class="sum">沒有待處理的報告</span>{% endif %}
+    </div>
+  </div>
+  <table>
+    <tr><th>法院案號</th><th>訪視類型</th><th>未成年子女</th><th>訪視社工</th><th>狀態</th><th>更新</th></tr>
+    {% for r in items %}
+    <tr>
+      <td><a href="{{ url_for('custody_detail', rid=r._id) }}">{{ r.data.court_no or '（未填案號）' }}</a></td>
+      <td>{{ r.data.visit_type or '—' }}</td>
+      <td>{% for c in r.children %}{{ mask_name(c.name) }}{{ '、' if not loop.last }}{% else %}—{% endfor %}</td>
+      <td>{{ r.author_name }}</td>
+      <td>{{ status_pill(r.status) }}</td>
+      <td><small>{{ r.updated_at }}</small></td>
+    </tr>
+    {% else %}
+    <tr><td colspan="6" class="empty-state">還沒有報告{% if me.role == 'worker' %}，按右上角「新增報告」開始填寫{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+</section>
+{% endblock %}

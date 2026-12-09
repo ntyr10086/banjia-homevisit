@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}訪前安全評估{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>訪前安全評估與外訪報備</h1>
+  <p>{{ case.case_no }}・{{ case.case_type }}。出發前先確認案家背景與人身安全風險，並報備出發與預計返回時間。</p></div></div>
+<form method="post" class="card" id="safety-form"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <fieldset>
+    <legend>案家風險背景（可複選）</legend>
+    <div class="checks">{% for r in codes.SAFETY_RISKS %}<label><input type="checkbox" name="risks" value="{{ r }}" class="risk"> {{ r }}</label>{% endfor %}</div>
+    <div class="is-hidden mt-2 notice" id="companion-tip">勾選了暴力史、藥酒癮或精神疾病，建議兩人同行，並在白天訪視。</div>
+  </fieldset>
+  <fieldset>
+    <legend>出發報備</legend>
+    <div class="row">
+      <div><label>同行實習生</label>
+        <select name="companion_id"><option value="">無</option>{% for i in interns %}<option value="{{ i._id }}">{{ i.name }}（實習生）</option>{% endfor %}</select>
+        <small class="muted">實習生不能單獨外訪，只能由帶領社工在這裡列為同行者。</small></div>
+      <div><label>其他同行人員</label><input type="text" name="companion" id="companion" placeholder="無則免填"></div>
+      <div><label>預計訪視時間</label>
+        <select name="duration">
+          <option value="2">2 分鐘（安全演練用）</option>
+          <option value="60">1 小時</option>
+          <option value="90" selected>1.5 小時</option>
+          <option value="120">2 小時</option>
+        </select></div>
+      <div><label>緊急聯絡人</label><input type="text" name="emergency_contact" value="周雅雯（受案單位窗口）"></div>
+    </div>
+    <label>備註</label><input type="text" name="notes" value="{{ form.notes }}" placeholder="例如：案家有養大型犬，已請對方先安置">
+  </fieldset>
+  <fieldset>
+    <legend>出發前確認</legend>
+    {% if confirmed_by_log %}
+    <p><span class="pill ok">已確認</span> 聯繫紀錄裡有昨天的電話聯繫，算已完成前 1 日確認。</p>
+    {% else %}
+    <label class="inline"><input type="checkbox" name="confirmed" value="1" id="confirmed" {{ 'checked' if form.confirmed }}> 已於前 1 日電話聯繫案家，確認今天的訪視時間</label>
+    <div id="unconfirmed-box">
+      <label for="unconfirmed_reason">沒有確認的原因</label>
+      <input type="text" name="unconfirmed_reason" id="unconfirmed_reason" value="{{ form.unconfirmed_reason }}" placeholder="例如：案家當天才約成、電話未接已傳簡訊">
+    </div>
+    <small class="muted">家訪前 1 日要再次電話提醒並確認時間；也可以先到案件頁新增一筆聯繫紀錄。</small>
+    {% endif %}
+    <div class="mt-2" id="late-box">
+      <label for="late_reason">超過晚上 8 點的原因</label>
+      <input type="text" name="late_reason" id="late_reason" value="{{ form.late_reason }}" placeholder="預計結束時間超過 20:00 才需要填">
+      <small class="muted" id="late-tip">訪視最晚 8 點前結束；系統會依「現在時間＋預計訪視時間」判斷。</small>
+    </div>
+  </fieldset>
+  <div class="notice">出發前檢查：攜帶識別證、防身物品（哨子、警報器）；先找好最快離開的路徑、坐在靠近門口處。訪視宜於晚上 8 點前結束。</div>
+  <div class="btn-row"><button class="btn">報備出發</button><a href="{{ url_for('case_detail', cid=case._id) }}">取消</a></div>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+  // 預計結束時間超過 20:00 時，原因欄改成必填
+  const dur = document.querySelector("select[name=duration]");
+  function checkLate() {
+    const end = new Date(Date.now() + Number(dur.value) * 60000);
+    const limit = new Date(); limit.setHours(20, 0, 0, 0);
+    const late = end > limit;
+    document.getElementById("late_reason").required = late;
+    document.getElementById("late-tip").textContent = late
+      ? `預計 ${end.toTimeString().slice(0, 5)} 才結束，超過晚上 8 點，請填寫原因。`
+      : `預計 ${end.toTimeString().slice(0, 5)} 結束，在晚上 8 點前。`;
+  }
+  dur.addEventListener("change", checkLate);
+  checkLate();
+  // 沒勾「已確認」時，未確認原因必填
+  const conf = document.getElementById("confirmed");
+  if (conf) {
+    const sync = () => {
+      document.getElementById("unconfirmed-box").classList.toggle("is-hidden", conf.checked);
+      document.getElementById("unconfirmed_reason").required = !conf.checked;
+    };
+    conf.addEventListener("change", sync);
+    sync();
+  }
+  // 勾選高風險背景時提示兩人同行
+  const high = ["暴力史", "藥酒癮", "精神疾病"];
+  document.querySelectorAll(".risk").forEach((cb) => cb.addEventListener("change", () => {
+    const need = [...document.querySelectorAll(".risk:checked")].some((c) => high.includes(c.value));
+    document.getElementById("companion-tip").classList.toggle("is-hidden", !(need));
+    document.getElementById("companion").required = need;
+  }));
+</script>
+{% endblock %}

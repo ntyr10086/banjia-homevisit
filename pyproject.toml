@@ -1,0 +1,24 @@
+[project]
+name = "banjia-homevisit"
+version = "0.1.0"
+description = "伴家同行：兒少家庭追蹤訪視管理系統（動態網頁設計期末專題 Demo）"
+readme = "README.md"
+requires-python = "==3.12.*"
+dependencies = [
+    "flask>=3.0",
+    "flask-socketio>=5.3",
+    "simple-websocket>=1.0",
+    "pymongo>=4.6",
+    "python-dotenv>=1.0",
+    "langchain>=1.0",
+    "langchain-ollama>=0.3",
+    "cryptography>=44",
+]
+
+[project.optional-dependencies]
+# 家訪錄音自動轉逐字稿（本機語音辨識）：uv sync --extra stt
+stt = [
+    "faster-whisper>=1.2",
+    "av>=11,<19",  # PyAV 19 拿掉了 faster-whisper 1.2 解碼時用的參數，先固定在 18 以下
+    "opencc-python-reimplemented>=0.1.7",
+]

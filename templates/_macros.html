@@ -1,0 +1,95 @@
+{% macro task_pills(tasks, only_open=false) -%}
+  {% for t in tasks %}
+    {% if not only_open or t.state != 'done' %}
+    <span class="pill {{ t.state }}" title="期限 {{ t.due }}">
+      {{ t.label }}
+      {% if t.state == 'done' %}已完成{% elif t.state == 'overdue' %}已逾期{% else %}剩 {{ t.left }} 天{% endif %}
+    </span>
+    {% endif %}
+  {% endfor %}
+{%- endmacro %}
+
+{% macro status_pill(s) -%}
+  {% set cls = {'待主管簽核': 'warn', '派案退回': 'danger', '待指派': 'warn',
+                '待約訪': 'warn', '服務中': 'info', '待結案': 'warn', '已結案': 'gray', '已轉派': 'gray',
+                '草稿': 'gray', '待帶領社工審核': 'warn', '待受案單位簽署': 'warn', '待派案窗口審核': 'warn', '待主管覆核': 'warn',
+                '退回': 'danger', '退回修改': 'danger', '核定': 'ok',
+                '待窗口決定': 'warn', '已核定': 'ok', '不同意': 'danger'} %}
+  <span class="pill {{ cls.get(s, '') }}">{{ s }}</span>
+{%- endmacro %}
+
+{# 右側總覽欄的欄位標題（參考 SAP 的 My Documents 總覽） #}
+{% macro overview_head(title) -%}
+  <div class="ov-title">{{ title }}</div>
+{%- endmacro %}
+
+{# 案件列表「時限與待辦」：一件事一列，淡灰底＋左側色條（逾期紅、快到期黃、還有時間藍），名稱在左、剩餘天數在右 #}
+{% macro task_list(tasks, pending_review=0) -%}
+  <ul class="task-list">
+  {% for t in tasks if t.state != 'done' %}
+    <li class="task task-{{ t.state }}" title="期限 {{ t.due }}">
+      <span class="task-name">{{ t.label }}</span>
+      <span class="task-meta">{% if t.state == 'overdue' %}已逾期{% else %}剩 {{ t.left }} 天{% endif %}</span>
+    </li>
+  {% endfor %}
+  {% if pending_review %}
+    <li class="task task-review"><span class="task-name">紀錄待審</span><span class="task-meta">{{ pending_review }} 筆</span></li>
+  {% endif %}
+  </ul>
+{%- endmacro %}
+
+{# 案件列表的狀態：圓點＋文字，不加色塊（參考 GitHub / SAP Fiori 的 object status） #}
+{% macro status_dot(s) -%}
+  {% set tone = {'派案退回': 'red', '待主管簽核': 'amber', '待指派': 'amber', '待約訪': 'amber', '待結案': 'amber',
+                 '服務中': 'blue', '已結案': 'gray', '已轉派': 'gray'} %}
+  <span class="status-dot tone-{{ tone.get(s, 'gray') }}">{{ s }}</span>
+{%- endmacro %}
+
+{# 案件列表「下一步」：只把最急的一件事放大，用語意色文字＋圖示說明急迫程度；其他事項收成「另 N 項」，滑鼠停留看完整清單。
+   顏色只用在需要注意的地方：逾期紅、2 天內到期琥珀，其餘一律灰（參考 SAP Fiori 語意色：每個顏色都要有文字說明） #}
+{% macro next_step(tasks, pending_review=0) -%}
+  {% set open = tasks|rejectattr('state', 'eq', 'done')|sort(attribute='left')|list %}
+  {% set rest = open[1:] %}
+  {% set rest_text %}{% for t in rest %}{{ t.label }}（{% if t.state == 'overdue' %}已逾期{% else %}剩 {{ t.left }} 天{% endif %}）{{ '\n' if not loop.last }}{% endfor %}{% if pending_review %}{{ '\n' if rest }}紀錄待審 {{ pending_review }} 筆{% endif %}{% endset %}
+  <div class="next">
+    {% if open %}
+      {% set t = open[0] %}
+      <div class="next-title">{{ t.label }}</div>
+      <div class="next-meta">
+        <span class="due due-{{ t.state }}">
+          {%- if t.state == 'overdue' %}<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M8 4.5v4.2M8 11.2v.1" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>已逾期 {{ -t.left }} 天
+          {%- elif t.state == 'warn' %}<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 4.8V8l2.2 1.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>{{ '今天到期' if t.left == 0 else '剩 %d 天' % t.left }}
+          {%- else %}剩 {{ t.left }} 天{% endif -%}
+        </span>
+        <span class="due-date">期限 {{ t.due }}</span>
+        {% if rest or pending_review %}<span class="more" title="{{ rest_text }}">另 {{ rest|length + (1 if pending_review else 0) }} 項</span>{% endif %}
+      </div>
+    {% else %}
+      <div class="next-title">紀錄待審</div>
+      <div class="next-meta"><span class="due-date">{{ pending_review }} 筆等待簽核</span></div>
+    {% endif %}
+  </div>
+{%- endmacro %}
+
+{# 案件頁的時限：一列一項，左邊事項、右邊結果；已完成的淡灰打勾，只有逾期與快到期上色 #}
+{% macro deadline_list(tasks) -%}
+  <ul class="deadlines">
+  {% for t in tasks %}
+    <li class="dl dl-{{ t.state }}">
+      <span class="dl-name">{{ t.label }}</span>
+      <span class="dl-state">
+        {%- if t.state == 'done' %}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>已完成
+        {%- elif t.state == 'overdue' %}<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M8 4.5v4.2M8 11.2v.1" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>已逾期 {{ -t.left }} 天
+        {%- elif t.state == 'warn' %}<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 4.8V8l2.2 1.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>{{ '今天到期' if t.left == 0 else '剩 %d 天' % t.left }}
+        {%- else %}剩 {{ t.left }} 天{% endif -%}
+        <small>期限 {{ t.due }}</small>
+      </span>
+    </li>
+  {% endfor %}
+  </ul>
+{%- endmacro %}
+
+{# 簽核紀錄旁的手寫簽名縮圖 #}
+{% macro sign_img(item) -%}
+  {% if item.signature %}<img class="sign-img" src="{{ item.signature }}" alt="{{ item.by }} 的簽名">{% endif %}
+{%- endmacro %}

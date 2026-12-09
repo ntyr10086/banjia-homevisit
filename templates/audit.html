@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}個資稽核{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>個資查看稽核紀錄</h1>
+  <p>非承辦人員查看案家完整姓名、電話與地址時，系統會記下是誰、什麼時候、為了什麼事由查看。</p></div></div>
+<section class="card">
+  <table>
+    <tr><th>時間</th><th>人員</th><th>案號</th><th>動作</th><th>事由</th><th>連線位置</th></tr>
+    {% for l in items %}
+    <tr><td><small>{{ l.at }}</small></td><td>{{ l.user_name }}<br><small class="muted">{{ l.role }}</small></td>
+      <td>{% if l.case_id %}<a href="{{ url_for('case_detail', cid=l.case_id) }}">{{ l.case_no }}</a>{% endif %}</td>
+      <td>{{ l.action }}</td><td>{{ l.detail }}</td><td><small>{{ l.ip }}</small></td></tr>
+    {% else %}<tr><td colspan="6" class="muted">目前還沒有人查看過完整個資</td></tr>{% endfor %}
+  </table>
+</section>
+{% endblock %}

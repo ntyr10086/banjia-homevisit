@@ -1,0 +1,14 @@
+flask>=3.0
+flask-socketio>=5.3
+simple-websocket>=1.0
+pymongo>=4.6
+python-dotenv>=1.0
+langchain>=1.0
+langchain-ollama>=0.3
+cryptography>=44
+# 部署到 Render 等雲端時的正式伺服器
+gunicorn>=23
+# 選用：家訪錄音自動轉逐字稿
+# faster-whisper>=1.2
+# av>=11,<19
+# opencc-python-reimplemented>=0.1.7

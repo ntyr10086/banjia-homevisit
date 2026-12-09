@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% from "_macros.html" import overview_head %}
+{% block title %}家訪錄音{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>家訪錄音・{{ case.case_no }}</h1>
+  <p class="rec-meta">{{ case.case_type }}・家訪社工 <b>{{ user_name(case.worker_id) if case.worker_id else me.name }}</b>{% if case.worker_id and case.worker_id != me._id %}・錄音者 <b>{{ me.name }}</b>（{{ codes.ROLES[me.role] }}）{% endif %}</p>
+  <p>錄音只用來整理訪視紀錄。錄音會加密保存並轉成逐字稿，音檔 {{ days }} 天後自動刪除，只留逐字稿。</p></div>
+  <a class="btn ghost" href="{{ url_for('case_detail', cid=case._id) }}">回案件</a></div>
+
+<div class="grid-2">
+  <form class="card" id="rec-form" data-upload="{{ url_for('recording_upload', cid=case._id) }}">
+    <h2>1　先取得案家同意</h2>
+    <div class="notice">開始前請對案家說明：「為了把今天的談話正確記下來，想錄音。錄音只有我和督導看得到，{{ days }} 天後會刪除，只留下文字紀錄。您可以隨時請我停止。」</div>
+    <div class="row cols-2">
+      <div><label>家訪社工（錄音者）</label>
+        <p class="readonly-field">{{ me.name }}・{{ codes.ROLES[me.role] }}</p></div>
+      <div><label>訪視日期</label>
+        <p class="readonly-field">{{ today }}</p></div>
+    </div>
+    <div class="row cols-2">
+      <div><label for="consent_by">同意的人</label>
+        <input type="text" name="consent_by" id="consent_by" placeholder="例如：母親（主要照顧者）" required></div>
+      <div><label for="consent_method">同意方式</label>
+        <select name="consent_method" id="consent_method">{% for m in codes.CONSENT_METHODS %}<option>{{ m }}</option>{% endfor %}</select></div>
+    </div>
+    <label class="inline"><input type="checkbox" name="informed" value="1" id="informed" required> 已說明錄音目的、誰看得到、保存期限，案家同意錄音</label>
+
+    <h2 class="mt-3 rec-step">2　錄音</h2>
+    <div class="recorder" id="recorder" aria-live="polite">
+      <canvas id="level" width="480" height="56" aria-hidden="true"></canvas>
+      <div class="rec-time" id="rec-time">00:00</div>
+      <div class="btn-row">
+        <button type="button" class="btn rec-btn" id="btn-start" disabled>開始錄音</button>
+        <button type="button" class="btn ghost" id="btn-pause" disabled>暫停</button>
+        <button type="button" class="btn ghost" id="btn-stop" disabled>結束</button>
+      </div>
+      <p class="hint" id="rec-hint">勾選上面的同意後才能開始錄音。</p>
+      <audio id="preview" controls class="w-full is-hidden"></audio>
+    </div>
+    <details class="mt-2">
+      <summary class="hint">瀏覽器不能錄音？改用手機錄音 App 錄好再上傳</summary>
+      <input type="file" id="file-input" accept="audio/*" class="mt-1">
+    </details>
+
+    <h2 class="mt-3 rec-step">3　上傳並轉成逐字稿</h2>
+    <button type="submit" class="btn w-full" id="btn-upload" disabled>上傳錄音</button>
+    <p class="hint" id="upload-msg"></p>
+  </form>
+
+  <aside class="overview" aria-label="相關資料">
+    {{ overview_head("相關資料") }}
+    <section class="card">
+      <h2>這個案件的錄音</h2>
+      {% for r in items %}
+      <p><a href="{{ url_for('recording_detail', rid=r._id) }}">{{ r.created_at }}</a> <span class="pill">{{ r.status }}</span>
+        <br><small>{{ r.uploader_name }}</small></p>
+      {% else %}<p class="empty-state">還沒有錄音</p>{% endfor %}
+    </section>
+    <section class="card">
+      <h2>注意事項</h2>
+      <ul class="hint">
+        <li>案家拒絕或中途要求停止，就不要錄音，照常手寫紀錄。</li>
+        <li>錄音與逐字稿只有你、帶領社工與主管看得到；每次播放都會記錄。</li>
+        <li>逐字稿是機器辨識的結果，請一定要校對後再整理成紀錄。</li>
+        <li>聽到疑似保護情事，不要等逐字稿：直接在紀錄表勾選，有立即危險請撥打 113 或 110。</li>
+      </ul>
+    </section>
+  </aside>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='recorder.js') }}"></script>{% endblock %}

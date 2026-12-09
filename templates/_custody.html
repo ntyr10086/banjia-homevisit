@@ -1,0 +1,117 @@
+{# 社工訪視（調查）報告的欄位畫法：表單與檢視共用 custody_form.py 的結構 #}
+
+{# ---------- 填寫用 ---------- #}
+{% macro field(fd, d) -%}
+  {% set k = fd.key %}
+  <div class="cf-field cf-{{ fd.kind }}">
+    {% if fd.kind == 'compare' %}
+      <div class="cf-label">{{ fd.label }}</div>
+      {% if fd.hint %}<p class="hint">{{ fd.hint }}</p>{% endif %}
+      <div class="compare">
+        <div><label for="{{ k }}__a" class="compare-who">聲請人</label><textarea name="{{ k }}__a" id="{{ k }}__a" rows="3">{{ d.get(k ~ '__a', '') }}</textarea></div>
+        <div><label for="{{ k }}__b" class="compare-who">相對人</label><textarea name="{{ k }}__b" id="{{ k }}__b" rows="3">{{ d.get(k ~ '__b', '') }}</textarea></div>
+      </div>
+    {% elif fd.kind in ['radio', 'checks'] %}
+      <div class="cf-label" id="lbl-{{ k }}">{{ fd.label }}</div>
+      {% if fd.hint %}<p class="hint">{{ fd.hint }}</p>{% endif %}
+      <div class="checks{{ ' checks-col' if fd.options|map('length')|max > 14 }}" role="group" aria-labelledby="lbl-{{ k }}">
+        {% for o in fd.options %}
+        {% set on = (o in d.get(k, [])) if fd.kind == 'checks' else (d.get(k) == o) %}
+        <label><input type="{{ 'checkbox' if fd.kind == 'checks' else 'radio' }}" name="{{ k }}" value="{{ o }}" {{ 'checked' if on }}> {{ o }}</label>
+        {% endfor %}
+      </div>
+      {% if fd.other %}<input type="text" name="{{ k }}__other" value="{{ d.get(k ~ '__other', '') }}" placeholder="選「其他」或「特定人」時請說明" class="mt-1" aria-label="{{ fd.label }}補充說明">{% endif %}
+    {% elif fd.kind == 'textarea' %}
+      <label for="{{ k }}">{{ fd.label }}</label>
+      {% if fd.hint %}<p class="hint">{{ fd.hint }}</p>{% endif %}
+      <textarea name="{{ k }}" id="{{ k }}" rows="3">{{ d.get(k, '') }}</textarea>
+    {% else %}
+      <label for="{{ k }}">{{ fd.label }}</label>
+      <input type="{{ 'date' if fd.kind == 'date' else 'text' }}" name="{{ k }}" id="{{ k }}" value="{{ d.get(k, '') }}" {% if fd.hint %}placeholder="{{ fd.hint }}"{% endif %}>
+    {% endif %}
+  </div>
+{%- endmacro %}
+
+{% macro sections(list, d) -%}
+  {% for sec in list %}
+  <fieldset{% if sec.key %} data-sec="{{ sec.key }}"{% endif %}>
+    <legend>{{ sec.title }}</legend>
+    {% if sec.hint %}<p class="hint">{{ sec.hint }}</p>{% endif %}
+    <div class="cf-grid">{% for fd in sec.fields %}{{ field(fd, d) }}{% endfor %}</div>
+  </fieldset>
+  {% endfor %}
+{%- endmacro %}
+
+{% macro opt(list, cur, blank='請選擇') -%}
+  <option value="">{{ blank }}</option>{% for o in list %}<option {{ 'selected' if cur == o }}>{{ o }}</option>{% endfor %}
+{%- endmacro %}
+
+{# 聲請人／相對人／其他關係人：一人一塊，可再新增 #}
+{% macro party_block(p, cf, n) -%}
+  <fieldset class="person" data-repeat="party">
+    <legend>關係人 <span class="person-no">{{ n }}</span></legend>
+    <div class="person-grid">
+      <div><label>身分</label><select name="pt_role">{{ opt(cf.PARTY_ROLES, p.role) }}</select></div>
+      <div><label>與子女關係</label><input type="text" name="pt_relation" value="{{ p.relation }}" placeholder="父、母、祖母…"></div>
+      <div><label>姓名</label><input type="text" name="pt_name" value="{{ p.name }}"></div>
+      <div><label>性別</label><select name="pt_gender">{{ opt(cf.GENDERS, p.gender) }}</select></div>
+      <div><label>年齡</label><input type="text" name="pt_age" value="{{ p.age }}" inputmode="numeric"></div>
+      <div><label>職業</label><input type="text" name="pt_job" value="{{ p.job }}"></div>
+      <div><label>教育程度</label><input type="text" name="pt_edu" value="{{ p.edu }}"></div>
+      <div><label>族群屬性</label><select name="pt_nationality">{{ opt(cf.NATIONALITY, p.nationality) }}</select></div>
+      <div><label>族別／國別</label><input type="text" name="pt_ethnic" value="{{ p.ethnic }}" placeholder="原住民族別、外裔或國籍"></div>
+      <div><label>電話 <span class="secret-tag">保密</span></label><input type="text" name="pt_phone" value="{{ p.phone }}"></div>
+      <div class="span-2"><label>戶籍地／聯絡處 <span class="secret-tag">保密</span></label><input type="text" name="pt_address" value="{{ p.address }}"></div>
+    </div>
+  </fieldset>
+{%- endmacro %}
+
+{% macro child_block(c, cf, n) -%}
+  <fieldset class="person" data-repeat="child">
+    <legend>未成年子女 <span class="person-no">{{ n }}</span></legend>
+    <div class="person-grid">
+      <div><label>姓名</label><input type="text" name="ch_name" value="{{ c.name }}"></div>
+      <div><label>性別</label><select name="ch_gender">{{ opt(cf.GENDERS, c.gender) }}</select></div>
+      <div><label>年齡</label><input type="text" name="ch_age" value="{{ c.age }}" inputmode="numeric"></div>
+      <div><label>教育程度</label><input type="text" name="ch_edu" value="{{ c.edu }}" placeholder="例：國小三年級"></div>
+      <div><label>就讀學校 <span class="secret-tag">保密</span></label><input type="text" name="ch_school" value="{{ c.school }}"></div>
+      <div class="span-2"><label>重要他人</label><input type="text" name="ch_others" value="{{ c.others }}" placeholder="請說明關係，如老師、親友、保母"></div>
+      <div><label>居住地</label><select name="ch_residence">{{ opt(cf.CHILD_RESIDENCE, c.residence) }}</select></div>
+      <div class="span-2"><label>居住說明</label><input type="text" name="ch_residence_note" value="{{ c.residence_note }}" placeholder="與其他親友同住的關係，或其他居住地"></div>
+    </div>
+  </fieldset>
+{%- endmacro %}
+
+{# ---------- 檢視用：只列出有填的欄位 ---------- #}
+{% macro show_value(fd, d) -%}
+  {% set k = fd.key %}
+  {% if fd.kind == 'checks' %}{{ d.get(k, [])|join('、') }}
+  {% else %}{{ d.get(k, '') }}{% endif %}
+  {% if fd.other and d.get(k ~ '__other') %}（{{ d.get(k ~ '__other') }}）{% endif %}
+{%- endmacro %}
+
+{% macro show_sections(list, d) -%}
+  {% set vt = d.get('visit_type', '') %}
+  {% for sec in list if not (vt and ((sec.key == 'custody' and '親權' not in vt) or (sec.key == 'visitation' and '會面' not in vt))) %}
+  {% set ns = namespace(any=false) %}
+  {% for fd in sec.fields %}{% if d.get(fd.key) or d.get(fd.key ~ '__a') or d.get(fd.key ~ '__b') %}{% set ns.any = true %}{% endif %}{% endfor %}
+  <div class="cf-show">
+    <h3>{{ sec.title }}</h3>
+    {% if not ns.any %}<p class="muted">未填寫</p>{% endif %}
+    {% set compares = sec.fields|selectattr('kind', 'eq', 'compare')|list %}
+    {% if compares and ns.any %}
+    <table class="compare-table">
+      <tr><th>項目</th><th>聲請人</th><th>相對人</th></tr>
+      {% for fd in compares %}{% if d.get(fd.key ~ '__a') or d.get(fd.key ~ '__b') %}
+      <tr><td>{{ fd.label }}</td><td>{{ d.get(fd.key ~ '__a') or '—' }}</td><td>{{ d.get(fd.key ~ '__b') or '—' }}</td></tr>
+      {% endif %}{% endfor %}
+    </table>
+    {% endif %}
+    <dl class="cf-dl">
+      {% for fd in sec.fields if fd.kind != 'compare' and d.get(fd.key) %}
+      <dt>{{ fd.label }}</dt><dd>{{ show_value(fd, d)|trim }}</dd>
+      {% endfor %}
+    </dl>
+  </div>
+  {% endfor %}
+{%- endmacro %}

@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}新增派案{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>派案單</h1><p>由集中篩派案窗口填寫並簽署，再經縣市督導／主管檢核簽署後才正式派到受案單位，由受案單位服務窗口指派關訪員；3 日約訪與 7 日首訪從主管簽署時起算。</p></div></div>
+<form method="post" class="card" id="case-form" data-sign-form><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="signature">
+  <fieldset>
+    <legend>一、派案資料</legend>
+    <div class="row">
+      <div><label>縣市案號</label><input type="text" name="case_no" value="{{ form.case_no or next_no }}" required></div>
+      <div><label>通報日期</label><input type="date" name="report_date" value="{{ form.report_date or today }}" required></div>
+      <div><label>案件類型</label>
+        <select name="case_type" required><option value="">請選擇</option>{% for t in codes.CASE_TYPES %}<option {{ 'selected' if form.case_type == t }}>{{ t }}</option>{% endfor %}</select></div>
+      <div><label>受案單位</label>
+        <select name="org">{% for o in orgs %}<option {{ 'selected' if form.org == o }}>{{ o }}</option>{% endfor %}</select></div>
+    </div>
+    <div class="row">
+      <div><label>聯絡電話</label><input type="text" name="phone" value="{{ form.phone }}" placeholder="09xx-xxx-xxx"></div>
+      <div><label>地址</label><input type="text" name="address" value="{{ form.address }}"></div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>二、案家成員</legend>
+    <table id="members">
+      <tr><th>姓名</th><th>關係</th><th>出生日期</th><th>身分</th></tr>
+      {% for i in range(3) %}
+      <tr>
+        <td><input type="text" name="m_name" {{ 'required' if i == 0 }}></td>
+        <td><input type="text" name="m_relation" placeholder="母、父、祖母…"></td>
+        <td><input type="date" name="m_birth"></td>
+        <td><select name="m_role" {{ 'required' if i == 0 }}><option value="">請選擇身分</option><option value="caregiver">主要照顧者</option><option value="target">被通報兒少</option><option value="other">其他同住者</option></select></td>
+      </tr>
+      {% endfor %}
+    </table>
+    <button type="button" class="mt-1 btn small ghost" id="add-member">新增成員</button>
+  </fieldset>
+
+  <fieldset>
+    <legend>三、案情概況</legend>
+    <textarea name="summary" required placeholder="通報原因與案家概況">{{ form.summary }}</textarea>
+  </fieldset>
+
+  <fieldset>
+    <legend>四、請家庭關訪員協助事項（可複選，勾選後簡述期待方向）</legend>
+    {% for it in codes.DISPATCH_ITEMS %}
+    <div class="item-row row">
+      <div class="checks"><label><input type="checkbox" name="item_{{ loop.index0 }}" class="dispatch-item" value="1"> {{ it }}</label></div>
+      <div><input type="text" name="note_{{ loop.index0 }}" placeholder="期待方向" disabled></div>
+    </div>
+    {% endfor %}
+  </fieldset>
+
+  <div class="btn-row"><button class="btn" data-sign="確認派案單內容無誤，簽名後送縣市督導／主管檢核。">簽名並送主管檢核</button><a href="{{ url_for('dashboard') }}">取消</a></div>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+  // 勾選協助事項後才能填寫期待方向
+  document.querySelectorAll(".dispatch-item").forEach((cb) => {
+    cb.addEventListener("change", () => {
+      const note = cb.closest(".row").querySelector("input[type=text]");
+      note.disabled = !cb.checked;
+      note.required = cb.checked;
+      if (cb.checked) note.focus();
+    });
+  });
+  // 新增一列成員（createElement + appendChild）
+  document.getElementById("add-member").addEventListener("click", () => {
+    const table = document.getElementById("members");
+    const row = table.rows[1].cloneNode(true);
+    row.querySelectorAll("input").forEach((i) => { i.value = ""; i.required = false; });
+    row.querySelectorAll("select").forEach((s) => { s.value = ""; s.required = false; });
+    table.querySelector("tbody").appendChild(row);
+  });
+  // 送出前檢查至少勾一項
+  document.getElementById("case-form").addEventListener("submit", (e) => {
+    if (!document.querySelector(".dispatch-item:checked")) {
+      e.preventDefault();
+      alert("請至少勾選一項協助事項");
+    }
+  });
+</script>
+{% endblock %}

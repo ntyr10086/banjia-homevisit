@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}首頁{% endblock %}
+{% block content %}
+<section class="home">
+  <div class="login-brand"><span class="brand-mark" aria-hidden="true">伴</span>伴家同行</div>
+  <h1>陪每一個家，<br><em>走完三個月</em>的追蹤訪視。</h1>
+  <p class="home-lead">兒少家庭追蹤訪視管理系統。派案、約訪、家訪、紀錄到結案都在同一個地方，時限由系統計算，保護情事與外訪安全即時通知窗口與主管。</p>
+  <div class="btn-row home-cta">
+    <a class="btn btn-lg" href="{{ url_for('login') }}">登入系統</a>
+  </div>
+  <ol class="steps" aria-label="服務流程">
+    <li><b>派案</b>主管簽署</li>
+    <li><b>約訪</b>3 日內</li>
+    <li><b>家訪</b>每月 2 次</li>
+    <li><b>紀錄</b>1 週內</li>
+    <li><b>結案</b>窗口決定</li>
+  </ol>
+</section>
+{% endblock %}

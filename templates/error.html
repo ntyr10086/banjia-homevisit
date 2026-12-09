@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}{{ {400:"資料有誤",403:"沒有權限",404:"找不到頁面",413:"檔案太大"}.get(code, "發生問題") }}{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>{{ self.title() }}</h1>
+  <p>{{ msg }}</p>
+  <a class="btn" href="{{ url_for('dashboard') }}">回案件總覽</a>
+</div>
+{% endblock %}

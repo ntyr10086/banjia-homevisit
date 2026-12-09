@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}登入{% endblock %}
+{% block content %}
+<div class="login-page">
+  <a class="login-brand" href="{{ url_for('home') }}"><span class="brand-mark" aria-hidden="true">伴</span>伴家同行</a>
+  <section class="card login-card">
+    <h2>登入</h2>
+    <p class="hint login-sub">輸入帳號密碼，或直接點下面的範例帳號登入。</p>
+    <form method="post" id="login-form"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <div class="mb-1"><label for="username">帳號</label><input type="text" name="username" id="username" autocomplete="username" required autofocus></div>
+      <div class="mb-2"><label for="password">密碼</label><input type="password" name="password" id="password" autocomplete="current-password" required></div>
+      <button class="w-full btn">登入</button>
+    </form>
+    {% for org, users in demo_users|groupby('org') %}
+    <div class="demo-group">{{ org }}</div>
+    <div class="demo-list">
+      {% for u in users %}
+      <button type="button" class="demo-user" data-user="{{ u.username }}">
+        <b>{{ u.name }}</b>
+        <span class="role-tag role-{{ u.role }}">{{ codes.ROLES[u.role] }}</span>
+      </button>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </section>
+  <a class="back-home" href="{{ url_for('home') }}">← 回首頁</a>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  // 點選展示帳號：自動填入並送出（DOM 事件綁定）
+  document.querySelectorAll(".demo-user").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.getElementById("username").value = btn.dataset.user;
+      document.getElementById("password").value = "demo1234";
+      document.getElementById("login-form").submit();
+    });
+  });
+</script>
+{% endblock %}

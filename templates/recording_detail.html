@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% from "_macros.html" import overview_head %}
+{% block title %}錄音逐字稿{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>錄音逐字稿・{{ case.case_no }}</h1>
+  <p>{{ r.created_at }}・家訪社工 <b>{{ r.uploader_name }}</b>・{{ r.duration // 60 }} 分 {{ r.duration % 60 }} 秒・同意：{{ r.consent.by }}（{{ r.consent.method }}）</p></div>
+  <a class="btn ghost" href="{{ url_for('case_detail', cid=case._id) }}#recordings">回案件</a></div>
+
+<div class="grid-2">
+  <div>
+    <section class="card" data-rid="{{ r._id }}" id="transcript-card">
+      <h2>逐字稿　<span class="pill {{ 'ok' if r.status in ['已轉錄', '已校對'] else 'danger' if r.status == '轉錄失敗' else 'warn' }}" id="rec-status">{{ r.status }}</span></h2>
+      {% if r.status in ['待轉錄', '轉錄中'] %}
+      <p class="empty-state blink" id="waiting">正在轉成逐字稿，完成後這頁會自動更新。</p>
+      {% elif r.status == '轉錄失敗' %}
+      <div class="notice danger">{{ r.error }}</div>
+      {% if can_edit and r.file %}
+      <form method="post" action="{{ url_for('recording_retry', rid=r._id) }}" class="mt-1"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <button class="btn small ghost">重新轉錄</button></form>
+      {% endif %}
+      {% endif %}
+      {% if r.engine and '示範' in r.engine %}<p class="hint">這段是示範內容，不是實際錄音的辨識結果。</p>{% endif %}
+      {% if can_edit %}
+      <form method="post" action="{{ url_for('recording_transcript', rid=r._id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <label for="transcript">校對逐字稿（可直接修改；轉錄失敗時也可以在這裡手動輸入）</label>
+        <textarea name="transcript" id="transcript" class="transcript">{{ r.transcript }}</textarea>
+        <button class="btn ghost mt-1">儲存逐字稿</button>
+      </form>
+      {% else %}
+      <pre class="transcript">{{ r.transcript or '（尚無逐字稿）' }}</pre>
+      {% endif %}
+    </section>
+
+    {% if can_edit %}
+    <section class="card" id="summary">
+      <h2>整理成訪視摘要</h2>
+      <p class="hint">系統依逐字稿整理 3 到 5 句客觀摘要，電話與地址會先遮蔽。摘要只是草稿，帶入紀錄表後請再修改。</p>
+      {% if r.summary %}<pre class="transcript">{{ r.summary }}</pre>{% endif %}
+      <div class="btn-row">
+        <form method="post" action="{{ url_for('recording_summary', rid=r._id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+          <button class="btn ghost" {{ 'disabled' if not r.transcript }}>{{ '重新整理' if r.summary else '整理成摘要' }}</button></form>
+        {% if r.summary and not r.visit_id %}<a class="btn" href="{{ url_for('visit_new', cid=case._id, rec=r._id) }}">帶入關懷訪視紀錄表</a>{% endif %}
+        {% if r.visit_id %}<a href="{{ url_for('visit_detail', vid=r.visit_id) }}">已帶入訪視紀錄</a>{% endif %}
+      </div>
+    </section>
+    {% endif %}
+  </div>
+
+  <aside class="overview" aria-label="相關資料">
+    {{ overview_head("相關資料") }}
+    <section class="card">
+      <h2>原始錄音</h2>
+      {% if r.file %}
+      <form method="post" action="{{ url_for('recording_audio', rid=r._id) }}" id="play-form"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        {% if me.role == 'supervisor' %}
+        <label for="reason">播放事由</label>
+        <select name="reason" id="reason" required>{% for x in reasons %}<option>{{ x }}</option>{% endfor %}</select>
+        {% endif %}
+        <button class="btn ghost w-full mt-1">載入錄音（會留下紀錄）</button>
+      </form>
+      <audio id="player" controls class="w-full mt-1 is-hidden"></audio>
+      <p class="hint">保存到 {{ r.delete_after[:10] }}，之後自動刪除音檔。</p>
+      <form method="post" action="{{ url_for('recording_delete_audio', rid=r._id) }}" data-confirm="刪除後無法復原，逐字稿會保留。確定要刪除音檔嗎？"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <button class="btn small ghost">逐字稿已確認，現在刪除音檔</button></form>
+      {% else %}
+      <p class="empty-state">音檔已於 {{ r.audio_deleted_at }} 刪除，只保留逐字稿。</p>
+      {% endif %}
+    </section>
+  </aside>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  // 載入錄音：用 fetch 送 POST（帶 CSRF 與事由），拿到音檔後做成暫時網址播放，不留下可分享的連結
+  const playForm = document.getElementById("play-form");
+  if (playForm) {
+    playForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = playForm.querySelector("button");
+      btn.disabled = true; btn.textContent = "載入中";
+      const res = await fetch(playForm.action, { method: "POST", body: new FormData(playForm) }).catch(() => null);
+      if (!res || !res.ok) { btn.disabled = false; btn.textContent = "載入失敗，再試一次"; return; }
+      const player = document.getElementById("player");
+      player.src = URL.createObjectURL(await res.blob());
+      player.classList.remove("is-hidden");
+      btn.textContent = "已載入";
+      player.play().catch(() => {});
+    });
+  }
+  // 轉錄完成時伺服器會推播，收到就重新整理
+  if (typeof socket !== "undefined" && socket && document.getElementById("waiting")) {
+    socket.on("transcript_done", (d) => {
+      if (d.rid === document.getElementById("transcript-card").dataset.rid) location.reload();
+    });
+  }
+  // WebSocket 連不上時的備援：每 10 秒重新整理一次
+  if (document.getElementById("waiting")) setTimeout(() => location.reload(), 10000);
+</script>
+{% endblock %}

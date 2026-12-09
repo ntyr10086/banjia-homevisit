@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% block title %}關懷訪視紀錄表{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>關懷訪視紀錄表・第 {{ seq }} 次</h1>
+  <p>{{ case.case_no }}・{{ case.case_type }}。訪視後一週內完成；評為「不佳」或「極差」的項目要寫說明。</p></div></div>
+
+<form method="post" id="visit-form"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  {% if form.recording_id %}<input type="hidden" name="recording_id" value="{{ form.recording_id }}">
+  <div class="notice">訪視摘要已從錄音逐字稿整理帶入，請確認內容正確再送出；其他欄位仍需依現場觀察填寫。</div>{% endif %}
+  <section class="card">
+    <fieldset>
+      <legend>一、訪視資料</legend>
+      <div class="row">
+        <div><label>服務日期</label><input type="date" name="visit_date" value="{{ form.visit_date or today }}" required>
+          {% if last %}<small class="muted">上次訪視 {{ last.visit_date }}；每次訪視應間隔 1 週以上</small>{% endif %}</div>
+        <div><label>服務地點</label><input type="text" name="place" value="案家" placeholder="案家／其他（敘明地點與原因）"></div>
+        <div><label>聯絡電話、地址</label>
+          <select name="contact_changed"><option value="0">同派案單</option><option value="1">與派案單不符（已更新）</option></select></div>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>二、接受訪視狀態</legend>
+      <div class="checks">
+        {% for s in codes.ACCEPT_STATUS %}<label><input type="radio" name="accept_status" value="{{ s }}" {{ 'checked' if loop.first }}> {{ s }}</label>{% endfor %}
+      </div>
+      <div class="is-hidden mt-2 notice" id="stop-tip">此狀態依表單規定不續填後續項目，系統會通知集中篩派案窗口評估是否結案。請在下方「訪視摘要」敘明原因。</div>
+    </fieldset>
+  </section>
+
+  <div id="detail-part">
+    <section class="card">
+      <fieldset>
+        <legend>三、聯繫／訪視對象</legend>
+        <div class="checks">
+          {% for t in ['主要照顧者', '被通報兒少', '其他照顧者', '同住家人'] %}<label><input type="checkbox" name="participants" value="{{ t }}"> {{ t }}</label>{% endfor %}
+        </div>
+        <div class="mt-2 row">
+          <div><label>是否觀察或訪問到兒少</label>
+            <select name="saw_child" id="saw-child" required><option value="">請選擇</option><option value="1">是</option><option value="0">否</option></select></div>
+          <div id="no-child-box" class="is-hidden"><label>未見到兒少的原因</label><input type="text" name="no_child_reason" id="no-child-reason"></div>
+        </div>
+        <label>兒少意見與觀察</label>
+        <textarea name="child_view" placeholder="兒少自述、情緒、是否單獨會談（呼應兒童權利公約表意權）"></textarea>
+      </fieldset>
+    </section>
+
+    <section class="card">
+      <fieldset>
+        <legend>四、關懷訪視重點（五面向十子項）</legend>
+        <p class="hint">評為「不佳」或「極差」時必須填寫說明。{% if last %}灰字為第 {{ last.seq }} 次的評估，方便比較。{% endif %}</p>
+        <table class="assess-table">
+          <tr><th>面向</th><th>子項</th><th>等第</th><th>說明</th></tr>
+          {% for dim, item in codes.ASSESSMENT_ITEMS %}
+          {% set i = loop.index0 %}
+          <tr>
+            <td>{% if loop.index0 is even %}<b>{{ dim }}</b>{% endif %}</td>
+            <td>{{ item }}
+              {% if last and last.assessments|length > i %}<br><small class="muted">上次：{{ codes.GRADES.get(last.assessments[i].grade, '—') }}</small>{% endif %}</td>
+            <td><select name="grade_{{ i }}" class="grade" data-i="{{ i }}">
+              <option value="">請選擇</option>
+              {% for g, label in codes.GRADES.items() %}<option value="{{ g }}">{{ label }}</option>{% endfor %}
+            </select></td>
+            <td><input type="text" name="gnote_{{ i }}" id="gnote_{{ i }}" placeholder="簡述觀察"></td>
+          </tr>
+          {% endfor %}
+        </table>
+      </fieldset>
+      <fieldset>
+        <legend>五、本次提供服務項目（可複選）</legend>
+        <div class="checks">{% for s in codes.SERVICES %}<label><input type="checkbox" name="services" value="{{ s }}"> {{ s }}</label>{% endfor %}</div>
+      </fieldset>
+    </section>
+
+    <section class="card">
+      <fieldset>
+        <legend>六、脆弱需求或保護情事（第十四項）</legend>
+        <div class="checks">
+          <label><input type="radio" name="has_risk" value="無" checked> 無</label>
+          <label><input type="radio" name="has_risk" value="有"> 有</label>
+        </div>
+        <div id="risk-box" class="is-hidden mt-2">
+          <h3>脆弱需求 <small class="muted">→ 派社福中心</small></h3>
+          <div class="checks">{% for x in codes.VULNERABLE %}<label><input type="checkbox" name="vulnerable" value="{{ x }}"> {{ x }}</label>{% endfor %}</div>
+          <h3 class="mt-2">兒少保護情事 <small class="muted">→ 派家防中心</small></h3>
+          <div class="checks">{% for x in codes.PROTECTION %}<label><input type="checkbox" name="protection" value="{{ x }}" class="protection"> {{ x }}</label>{% endfor %}</div>
+          <div class="is-hidden mt-2 notice danger" id="protection-tip">
+            送出後系統會<b>立即通知集中篩派案窗口、主管與受案單位窗口</b>，並要求 24 小時內簽收。系統回報不等於法定通報；有立即危險請直接撥打 <b>113</b> 或 <b>110</b>。</div>
+          <label class="mt-2">情形描述</label><textarea name="risk_note" id="risk-note"></textarea>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>七、風險因子</legend>
+        <p class="hint">每次訪視都要留意；風險升高時及早與窗口討論轉派。</p>
+        <div class="checks">{% for x in codes.RISK_FACTORS %}<label><input type="checkbox" name="risk_factors" value="{{ x }}"> {{ x }}</label>{% endfor %}</div>
+      </fieldset>
+    </section>
+  </div>
+
+  <section class="card">
+    <label>訪視摘要（客觀陳述、只寫重點）</label>
+    <textarea name="summary" required>{{ form.summary }}</textarea>
+    <label class="mt-2" for="interval_note">加訪原因 <small class="muted">與前一次訪視間隔不到 1 週時必填</small></label>
+    <input type="text" name="interval_note" id="interval_note" value="{{ form.interval_note }}" {{ 'required' if too_close }}
+           placeholder="例如：案家臨時有狀況，與窗口討論後提前加訪">
+    <div class="mt-2 btn-row">
+      <button class="btn" name="action" value="submit">{{ '送帶領社工審核' if me.role == 'intern' else '送出審核' }}</button>
+      <button class="btn ghost" name="action" value="draft" formnovalidate>儲存草稿</button>
+      <a href="{{ url_for('case_detail', cid=case._id) }}">取消</a>
+    </div>
+  </section>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+  const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => document.querySelectorAll(sel);
+
+  // 表單跳題：拒絕服務、未遇、非實際居住時不續填
+  $$("input[name=accept_status]").forEach((r) => r.addEventListener("change", () => {
+    const stop = $("input[name=accept_status]:checked").value !== "到宅後接受服務";
+    $("#detail-part").classList.toggle("is-hidden", stop);
+    $("#stop-tip").classList.toggle("is-hidden", !(stop));
+    $$("#detail-part .grade").forEach((s) => (s.required = !stop));
+  }));
+  $$(".grade").forEach((s) => (s.required = true));
+
+  // 未見到兒少要說明原因
+  $("#saw-child").addEventListener("change", (e) => {
+    const no = e.target.value === "0";
+    $("#no-child-box").classList.toggle("is-hidden", !(no));
+    $("#no-child-reason").required = no;
+  });
+
+  // 不佳、極差必填說明，並以顏色提示
+  $$(".grade").forEach((s) => s.addEventListener("change", () => {
+    const note = document.getElementById("gnote_" + s.dataset.i);
+    const bad = Number(s.value) >= 3;
+    note.required = bad;
+    note.classList.toggle("required-note", bad);
+    note.placeholder = bad ? "必填：請說明觀察到的情形" : "簡述觀察";
+    s.className = "grade grade-" + s.value;
+  }));
+
+  // 第十四項：有／無
+  $$("input[name=has_risk]").forEach((r) => r.addEventListener("change", () => {
+    const yes = $("input[name=has_risk]:checked").value === "有";
+    $("#risk-box").classList.toggle("is-hidden", !(yes));
+    $("#risk-note").required = yes;
+  }));
+  $$(".protection").forEach((cb) => cb.addEventListener("change", () => {
+    $("#protection-tip").classList.toggle("is-hidden", !($(".protection:checked")));
+  }));
+
+  // 勾「有」卻沒勾任何項目時擋下
+  $("#visit-form").addEventListener("submit", (e) => {
+    const yes = $("input[name=has_risk]:checked") && $("input[name=has_risk]:checked").value === "有";
+    if (yes && !$("#risk-box input[type=checkbox]:checked") && e.submitter.value === "submit") {
+      e.preventDefault();
+      alert("第十四項勾選「有」時，請至少勾選一項脆弱需求或保護情事");
+    }
+  });
+</script>
+{% endblock %}

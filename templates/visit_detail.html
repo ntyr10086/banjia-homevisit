@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_pill, overview_head, sign_img %}
+{% block title %}訪視紀錄{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>{{ case.case_no }}・第 {{ v.seq }} 次訪視　{{ status_pill(v.status) }}</h1>
+    <p>{{ v.visit_date }}・{{ v.place }}・{{ user_name(v.worker_id) }}{% if v.author_role == 'intern' %}（實習生 {{ v.author_name }} 撰寫）{% endif %}{% if v.submitted_at %}・{{ v.submitted_at }} 送出{% endif %}</p></div>
+  <a class="btn ghost" href="{{ url_for('case_detail', cid=case._id) }}">回案件</a>
+</div>
+
+{% if v.protection %}<div class="notice danger">本次勾選兒少保護情事：{{ v.protection|join('、') }}</div>{% endif %}
+{% if v.vulnerable %}<div class="notice">本次勾選脆弱需求：{{ v.vulnerable|join('、') }}</div>{% endif %}
+
+<div class="grid-2">
+  <div>
+    <section class="card">
+      <h2>訪視情形</h2>
+      <p><b>接受訪視狀態：</b>{{ v.accept_status }}　<b>聯絡資料：</b>{{ '已異動' if v.contact_changed else '同派案單' }}</p>
+      <p><b>訪視對象：</b>{{ v.participants|join('、') or '—' }}</p>
+      <p><b>是否見到兒少：</b>{{ '是' if v.saw_child else '否，' ~ v.no_child_reason }}</p>
+      <p><b>兒少意見與觀察：</b>{{ v.child_view or '—' }}</p>
+      <p><b>本次服務：</b>{{ v.services|join('、') or '—' }}</p>
+      <p><b>風險因子：</b>{{ v.risk_factors|join('、') or '無' }}</p>
+      {% if v.risk_note %}<p><b>情形描述：</b>{{ v.risk_note }}</p>{% endif %}
+      <p><b>摘要：</b>{{ v.summary }}</p>
+      {% if v.recording_id and me.role in codes.RECORDING_LISTEN_ROLES %}<p><b>來源錄音：</b><a href="{{ url_for('recording_detail', rid=v.recording_id) }}">查看逐字稿</a></p>{% endif %}
+      {% if v.interval_note %}<p><b>加訪原因：</b>{{ v.interval_note }}</p>{% endif %}
+    </section>
+    {% if v.assessments %}
+    <section class="card">
+      <h2>五面向評估</h2>
+      <table>
+        <tr><th>面向</th><th>子項</th><th>等第</th><th>說明</th></tr>
+        {% for a in v.assessments %}
+        <tr><td>{{ a.dim }}</td><td>{{ a.item }}</td><td class="grade-{{ a.grade }}">{{ codes.GRADES.get(a.grade, '—') }}</td><td>{{ a.note or '' }}</td></tr>
+        {% endfor %}
+      </table>
+    </section>
+    {% endif %}
+  </div>
+  <aside class="overview" aria-label="審核與歷次紀錄">
+    {{ overview_head("審核與歷次紀錄") }}
+    <section class="card">
+      <h2>審核紀錄</h2>
+      <ul class="timeline">
+        {% for r in v.reviews %}
+        <li class="{{ 'danger' if r.action == '退回' else '' }}"><b>{{ r.action }}</b>・{{ r.by }}（{{ r.role }}）<br><small>{{ r.at }}</small>{% if r.comment %}<br>{{ r.comment }}{% endif %}{{ sign_img(r) }}</li>
+        {% else %}<li class="muted">尚未審核</li>{% endfor %}
+      </ul>
+      {% set stage = codes.VISIT_STAGES.get(v.status) %}
+      <p class="hint">簽核順序：{% if v.author_role == 'intern' %}帶領社工審核 → {% endif %}受案單位窗口簽署 → 集中篩派案窗口審核 → 縣市督導／主管覆核，覆核通過才算核定。</p>
+      {% if stage and stage[0] == me.role and (stage[0] != 'worker' or case.worker_id == me._id) %}
+      <form method="post" action="{{ url_for('visit_review', vid=v._id) }}" class="mt-2" data-sign-form><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="signature">
+        <label>審核意見</label><textarea name="comment" placeholder="退回時請寫明需修正之處"></textarea>
+        <div class="mt-1 btn-row">
+          <button class="btn" name="action" value="通過" data-sign="確認這份訪視紀錄無誤，簽名後送下一關。">{{ stage[2] }}並簽名</button>
+          <button class="btn ghost" name="action" value="退回">退回修正</button>
+        </div>
+      </form>
+      {% endif %}
+      {% if v.status in ['草稿', '退回'] and (v.author_id or v.worker_id) == me._id %}
+      <form method="post" action="{{ url_for('visit_submit', vid=v._id) }}" class="mt-2"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><button class="btn">{{ '送出，交帶領社工審核' if me.role == 'intern' else '送出，交受案單位窗口簽署' }}</button></form>
+      {% endif %}
+    </section>
+    <section class="card">
+      <h2>同案歷次紀錄</h2>
+      {% for h in history %}
+      <p>{% if h._id == v._id %}<b>第 {{ h.seq }} 次（本筆）</b>{% else %}<a href="{{ url_for('visit_detail', vid=h._id) }}">第 {{ h.seq }} 次</a>{% endif %}
+        <small>{{ h.visit_date }}</small> {{ status_pill(h.status) }}</p>
+      {% endfor %}
+    </section>
+  </aside>
+</div>
+{% endblock %}

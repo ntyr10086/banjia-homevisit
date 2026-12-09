@@ -1,0 +1,22 @@
+# Render 部署設定（Blueprint）：免費方案，一個 Web Service
+# 免費方案沒有永久硬碟：沒接 MongoDB Atlas 時用 JSON 檔，服務休眠或重新部署後會回到範例資料
+services:
+  - type: web
+    name: banjia
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    # Flask-SocketIO 用 threading 模式：gunicorn 只能開 1 個 worker，用多執行緒處理 WebSocket
+    startCommand: gunicorn -w 1 --threads 100 --timeout 120 -b 0.0.0.0:$PORT app:app
+    healthCheckPath: /
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: SECRET_KEY
+        generateValue: true
+      - key: USE_JSON_DB        # 接上 MongoDB Atlas 後改成 0，並新增 MONGO_URI
+        value: "1"
+      - key: AI_MODE            # 雲端沒有 Ollama，用規則式回覆
+        value: rule
+      - key: STT_MODE           # 免費方案記憶體不夠跑語音辨識，用示範逐字稿
+        value: demo

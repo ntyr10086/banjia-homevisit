@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}督導小幫手{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>督導小幫手</h1>
+  <p>幫你整理負責案件的近況、五面向評估的變化和即將到期的事項。小幫手只做整理與提醒，是否有保護情事、風險高低，仍由社工專業判斷。</p></div></div>
+<div class="grid-2">
+  <section class="card">
+    <div class="chat" id="chat">
+      <div class="msg ai">你好，我可以幫你整理案件概況、看評估趨勢、列出待辦。試試右邊的範例問題。</div>
+      {% for l in logs %}
+      <div class="msg me">{{ l.question }}</div>
+      <div class="msg ai">{{ l.answer }}</div>
+      {% endfor %}
+    </div>
+    <form class="chat-form" id="chat-form">
+      <input type="text" id="q" placeholder="輸入問題，例如：C115-0072 最近狀況如何？" autocomplete="off">
+      <button class="btn">送出</button>
+    </form>
+  </section>
+  <aside class="card">
+    <h2>範例問題</h2>
+    <div class="chips">
+      <button type="button">我的待辦有哪些？</button>
+      <button type="button">C115-0072 最近狀況如何？</button>
+      <button type="button">C115-0072 評估趨勢</button>
+      <button type="button">C115-0087 下次訪視要注意什麼？</button>
+      <button type="button">發現保護情事要怎麼回報？</button>
+    </div>
+    <p class="hint mt-2">只會查到你有權限看的案件。</p>
+  </aside>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const chat = document.getElementById("chat");
+  const input = document.getElementById("q");
+  chat.scrollTop = chat.scrollHeight;
+
+  function bubble(text, who, mode) {
+    const div = document.createElement("div");
+    div.className = "msg " + who;
+    div.innerText = text;
+    if (false && mode) {
+      const m = document.createElement("span");
+      m.className = "mode";
+      m.innerText = mode;
+      div.appendChild(m);
+    }
+    chat.appendChild(div);
+    chat.scrollTop = chat.scrollHeight;
+    return div;
+  }
+
+  async function ask(question) {
+    bubble(question, "me");
+    const wait = bubble("思考中…", "ai");
+    wait.classList.add("blink");
+    const res = await fetch("/api/assistant", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken() },
+      body: JSON.stringify({ question }),
+    }).catch(() => null);
+    const data = res ? await res.json().catch(() => ({})) : {};
+    wait.remove();
+    bubble(data.answer || data.error || "沒有送出成功，請重新整理頁面後再試一次", "ai", data.mode);
+  }
+
+  document.getElementById("chat-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const q = input.value.trim();
+    if (!q) return;
+    input.value = "";
+    ask(q);
+  });
+  document.querySelectorAll(".chips button").forEach((b) => b.addEventListener("click", () => ask(b.innerText)));
+</script>
+{% endblock %}

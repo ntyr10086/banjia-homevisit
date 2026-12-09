@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_pill, overview_head, task_list, status_dot, next_step %}
+{% block title %}案件總覽{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="page-date">{{ today_label }}</div>
+    <h1><span class="hl">{{ me.name }}</span>，你好</h1>
+    {% if me.role == 'worker' %}<p>以下是指派給你的案件，系統會依派案時間自動計算約訪、首訪與紀錄期限。</p>
+    {% elif me.role == 'intern' %}<p>以下是帶領社工 {{ user_name(me.mentor_id) }} 的案件。實習生不能單獨外訪，外訪時由帶領社工把你列為同行者。</p>
+    {% elif me.role == 'org_window' %}<p>{{ me.org }}（受案單位）的案件。請指派關訪員，並簽署訪視紀錄與結案評估表。</p>
+    {% elif me.role == 'window' %}<p>{{ me.org }}・集中篩派案窗口：全縣市案件。請留意待審紀錄、待決定結案與待簽收的風險回報。</p>
+    {% else %}<p>{{ me.org }}・縣市督導／主管：全縣市案件。請簽署派案單、覆核訪視紀錄與結案決定。</p>{% endif %}
+  </div>
+  {% if me.role == 'window' %}<a class="btn" href="{{ url_for('case_new') }}">新增派案</a>{% endif %}
+</div>
+
+<nav class="stats" aria-label="依狀態篩選案件">
+  <a class="stat {{ 'on' if not status }}" data-s="全部" href="{{ url_for('dashboard') }}"><small>全部</small><b>{{ stats.values()|sum }}</b></a>
+  {% for s in stats %}
+  <a class="stat {{ 'on' if status == s }} {{ 'is-zero' if not stats[s] }}" data-s="{{ s }}" href="{{ url_for('dashboard', status=s) }}"{% if status == s %} aria-current="page"{% endif %}>
+    <small>{{ s }}</small><b>{{ stats[s] }}</b>
+  </a>
+  {% endfor %}
+</nav>
+
+<div class="grid-2">
+  <section class="card">
+    {% set ns = namespace(over=0, soon=0) %}
+    {% for r in rows %}{% set st = r.p.tasks|rejectattr('state', 'eq', 'done')|map(attribute='state')|list %}
+      {% if 'overdue' in st %}{% set ns.over = ns.over + 1 %}{% elif 'warn' in st %}{% set ns.soon = ns.soon + 1 %}{% endif %}{% endfor %}
+    <div class="list-head">
+      <h2>{{ status or '全部' }}案件 <small>{{ rows|length }} 件</small></h2>
+      <div class="list-summary">
+        {% if ns.over %}<span class="sum sum-over">{{ ns.over }} 件逾期</span>{% endif %}
+        {% if ns.soon %}<span class="sum sum-soon">{{ ns.soon }} 件 2 天內到期</span>{% endif %}
+        {% if not ns.over and not ns.soon %}<span class="sum">沒有急件</span>{% endif %}
+      </div>
+    </div>
+    <table class="case-table">
+      <tr><th>案號</th><th>案件類型</th>{% if me.role != 'worker' %}<th class="hide-sm">關訪員</th>{% endif %}<th>狀態</th><th>訪視</th><th>下一步</th></tr>
+      {% for r in rows %}
+      {% set st = r.p.tasks|rejectattr('state', 'eq', 'done')|map(attribute='state')|list %}
+      <tr class="{{ 'is-overdue' if 'overdue' in st else ('is-soon' if 'warn' in st) }}">
+        <td><a class="case-no" href="{{ url_for('case_detail', cid=r.case._id) }}">{{ r.case.case_no }}</a><br><small>派案 {{ r.case.dispatch_date[:10] }}</small></td>
+        <td>{{ r.case.case_type }}</td>
+        {% if me.role != 'worker' %}<td class="hide-sm">{{ r.worker }}</td>{% endif %}
+        <td>{{ status_dot(r.case.status) }}</td>
+        <td class="visits">{{ r.p.visit_count }}/{{ r.p.target }}</td>
+        <td>
+          {% if r.case.status in ['已結案', '已轉派'] %}<small class="muted">—</small>
+          {% elif not r.p.tasks|selectattr('state', 'ne', 'done')|list and not r.p.pending_review %}<small class="muted">無待辦</small>
+          {% else %}{{ next_step(r.p.tasks, r.p.pending_review|length) }}
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6"><p class="empty-state">沒有符合的案件</p></td></tr>
+      {% endfor %}
+    </table>
+  </section>
+
+  <aside class="overview" aria-label="我的待辦">
+    {{ overview_head("我的待辦") }}
+    {% if me.role in ['worker', 'intern'] %}
+    <section class="card">
+      <h2>{{ '我的外訪報備' if me.role == 'worker' else '我同行的外訪' }}</h2>
+      {% for o in outings %}
+      <div class="outing" id="my-outing-{{ o._id }}">
+        <div><b>{{ o.case_no }}</b><br><small>出發 {{ o.depart_at[11:] }}，預計 {{ o.expected_return[11:] }} 返回</small></div>
+        <span class="pill {{ 'ok' if o.status == '外訪中' else 'danger blink' }}">{{ o.status }}</span>
+      </div>
+      <form method="post" action="{{ url_for('safety_action', sid=o._id, action='checkin') }}"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <button class="w-full btn">訪視結束，報平安</button>
+      </form>
+      <button class="btn danger sos-btn" data-sos="{{ o._id }}">緊急求救</button>
+      {% else %}
+      <p class="empty-state">{% if me.role == 'worker' %}目前沒有外訪中的報備。出發訪視前，請到案件頁填寫「訪前安全評估與報備」。{% else %}目前沒有同行中的外訪。{% endif %}</p>
+      {% endfor %}
+    </section>
+    <section class="card">
+      <h2>小提醒</h2>
+      <p class="hint">現場不拿表單書寫，回來後再填紀錄。評為「不佳」或「極差」的項目要寫說明。發現保護情事請在紀錄表勾選，系統會立即通知集中篩派案窗口；有立即危險請直接撥打 113 或 110。</p>
+    </section>
+    {% else %}
+    <section class="card">
+      <h2>外訪即時狀態</h2>
+      <div id="live-outings">
+        {% for o in outings %}
+        <div class="outing" id="outing-{{ o._id }}">
+          <div><b>{{ o.worker_name }}</b>・{{ o.case_no }}<br><small>出發 {{ o.depart_at[11:] }}，預計 {{ o.expected_return[11:] }} 返回</small></div>
+          <span class="pill {{ {'外訪中': 'ok', '逾時未回報': 'overdue blink', '求救': 'danger blink'}[o.status] }}">{{ o.status }}</span>
+        </div>
+        {% else %}<p class="empty-state empty">目前沒有人外訪中</p>{% endfor %}
+      </div>
+    </section>
+    <section class="card">
+      <h2>{{ '本單位的風險回報（由集中篩派案窗口簽收）' if me.role == 'org_window' else '待簽收風險回報' }}</h2>
+      <ul class="timeline" id="live-alerts">
+        {% for a in alerts %}
+        <li class="{{ a.level }}" id="alert-{{ a._id }}">
+          <span class="pill {{ a.level }}">{{ a.type }}</span>
+          <a href="{{ url_for('case_detail', cid=a.case_id) }}">{{ a.case_no }}</a> {{ a.message }}
+          <br><small>{{ a.created_at[11:] }} 由 {{ a.by }} 回報・期限 {{ a.due_at[5:] }}</small>
+          {% if me.role in ['window', 'supervisor'] %}
+            {% if a.type == '保護情事' %}<a class="btn small" href="{{ url_for('alerts') }}#alert-{{ a._id }}">填通報資料並簽收</a>
+            {% else %}<button class="btn small ghost" data-ack="{{ a._id }}">簽收</button>{% endif %}
+          {% endif %}
+        </li>
+        {% else %}<li class="empty muted">目前沒有待簽收的回報</li>{% endfor %}
+      </ul>
+    </section>
+    <section class="card">
+      <h2>{{ {'supervisor': '待簽署派案單', 'window': '被退回的派案單', 'org_window': '待指派關訪員'}[me.role] }}</h2>
+      {% for c in dispatches %}
+      <p><a href="{{ url_for('case_detail', cid=c._id) }}#dispatch">{{ c.case_no }}</a> <small>{{ c.case_type }}・{{ c.org }}</small></p>
+      {% else %}<p class="empty-state">沒有待處理的派案單</p>{% endfor %}
+    </section>
+    <section class="card">
+      <h2>{{ {'org_window': '待簽署訪視紀錄', 'window': '待審核訪視紀錄', 'supervisor': '待覆核訪視紀錄'}[me.role] }}</h2>
+      {% for v in reviews %}
+      <p><a href="{{ url_for('visit_detail', vid=v._id) }}">{{ case_map[v.case_id].case_no }} 第 {{ v.seq }} 次</a>
+        <small>（{{ user_name(v.worker_id) }}，{{ v.submitted_at[:10] }} 送出）</small></p>
+      {% else %}<p class="empty-state">沒有輪到你處理的紀錄</p>{% endfor %}
+    </section>
+    <section class="card">
+      <h2>{{ {'org_window': '待簽署結案評估', 'window': '待決定結案', 'supervisor': '待覆核結案決定'}[me.role] }}</h2>
+      {% for cl in closures %}
+      <p><a href="{{ url_for('case_detail', cid=cl.case_id) }}#closure">{{ case_map[cl.case_id].case_no }}</a>
+        <small>{{ cl.decision or cl.reasons|join('、') }}</small></p>
+      {% else %}<p class="empty-state">沒有輪到你處理的結案</p>{% endfor %}
+    </section>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

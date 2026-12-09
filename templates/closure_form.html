@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}結案評估表{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>結案評估表</h1>
+  <p>{{ case.case_no }}・已訪視 {{ p.visit_count }} 次。系統已依歷次訪視紀錄預先勾選建議項目，請確認後再送出。</p></div></div>
+<form method="post" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <div class="row"><div><label>結案評估日期</label><input type="date" name="eval_date" value="{{ today }}" required></div></div>
+  <fieldset>
+    <legend>派案原因及案家現況說明</legend>
+    <p class="hint">依派案單協助事項逐項描述現況，不可直接複製派案單內容。派案協助事項：{{ case.dispatch_items|map(attribute='item')|join('、') }}</p>
+    <textarea name="status_desc" required class="textarea-tall"></textarea>
+  </fieldset>
+  <fieldset>
+    <legend>結案原因（可複選）</legend>
+    <div class="checks">{% for r in codes.CLOSURE_REASONS %}<label><input type="checkbox" name="reasons" value="{{ r }}" {{ 'checked' if r in suggested }}> {{ r }}{% if r in suggested %} <span class="pill">系統建議</span>{% endif %}</label>{% endfor %}</div>
+  </fieldset>
+  <fieldset>
+    <legend>風險因子評估（第七項）</legend>
+    <div class="checks">{% for r in codes.RISK_FACTORS %}<label><input type="checkbox" name="risk_factors" value="{{ r }}" {{ 'checked' if r in seen_risks }}> {{ r }}{% if r in seen_risks %} <span class="pill warn">訪視中曾勾選</span>{% endif %}</label>{% endfor %}</div>
+  </fieldset>
+  <fieldset>
+    <legend>已提供資源與轉介</legend>
+    <input type="text" name="resources_given" value="當地社會資源表、1957 福利諮詢專線">
+  </fieldset>
+  <div class="btn-row"><button class="btn">送出，交受案單位窗口簽署</button><a href="{{ url_for('case_detail', cid=case._id) }}">取消</a></div>
+</form>
+{% endblock %}

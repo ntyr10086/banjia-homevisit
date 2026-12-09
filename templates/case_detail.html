@@ -1,0 +1,223 @@
+{% extends "base.html" %}
+{% from "_macros.html" import sign_img, task_pills, status_pill, overview_head, deadline_list %}
+{% block title %}{{ case.case_no }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ case.case_no }}　{{ status_pill(case.status) }}</h1>
+    <p>{{ case.case_type }}・受案單位 {{ case.org }}・派案 {{ case.dispatch_date }}・關訪員 {{ user_name(case.worker_id) if case.worker_id else '尚未指派' }}・服務迄 {{ p.service_end }}</p>
+  </div>
+  {% if me.role == 'worker' and case.status not in ['已結案', '已轉派'] %}
+  <div class="btn-row">
+    <a class="btn ghost" href="{{ url_for('safety_new', cid=case._id) }}">訪前安全評估與報備</a>
+    <a class="btn ghost" href="{{ url_for('recording_new', cid=case._id) }}">家訪錄音</a>
+    <a class="btn" href="{{ url_for('visit_new', cid=case._id) }}">填寫關懷訪視紀錄</a>
+    {% if not closure or (closure.status == '已核定' and closure.decision == '繼續追蹤') %}<a class="btn warn" href="{{ url_for('closure_new', cid=case._id) }}">結案評估</a>{% endif %}
+  </div>
+  {% elif me.role == 'intern' and case.status not in ['已結案', '已轉派'] %}
+  <div>
+    <div class="btn-row"><a class="btn ghost" href="{{ url_for('recording_new', cid=case._id) }}">家訪錄音</a><a class="btn" href="{{ url_for('visit_new', cid=case._id) }}">撰寫訪視紀錄（交帶領社工審核）</a></div>
+    <p class="hint">實習生不能單獨外訪。外訪時請由帶領社工 {{ user_name(me.mentor_id) }} 建立報備並把你列為同行者；你寫的紀錄會先交 {{ user_name(me.mentor_id) }} 審核。</p>
+  </div>
+  {% endif %}
+</div>
+
+<section class="card" id="dispatch">
+  <h2>派案單簽核</h2>
+  <ul class="timeline">
+    {% for s in case.dispatch_signs %}
+    <li class="{{ 'danger' if s.action == '退回' else '' }}"><b>{{ s.action }}</b>・{{ s.by }}（{{ s.role }}）<small>　{{ s.at }}</small>{% if s.comment %}<br>{{ s.comment }}{% endif %}{{ sign_img(s) }}</li>
+    {% endfor %}
+  </ul>
+  {% if me.role == 'supervisor' and case.status == '待主管簽核' %}
+  <form method="post" action="{{ url_for('dispatch_sign', cid=case._id) }}" data-sign-form><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="signature">
+    <label>檢核意見</label><textarea name="comment" placeholder="退回時請寫明原因"></textarea>
+    <div class="mt-1 btn-row">
+      <button class="btn" name="action" value="簽署" data-sign="檢核派案單無誤，簽署後正式派出。">檢核無誤，簽名派出</button>
+      <button class="btn ghost" name="action" value="退回">退回集中篩派案窗口</button>
+    </div>
+  </form>
+  {% elif me.role == 'window' and case.status == '派案退回' %}
+  <form method="post" action="{{ url_for('dispatch_resubmit', cid=case._id) }}" data-sign-form><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="signature">
+    <label>修正說明</label><textarea name="comment"></textarea>
+    <button class="mt-1 btn" data-sign="確認派案單已修正，重新簽署送主管檢核。">修正後簽名，送主管檢核</button>
+  </form>
+  {% elif me.role == codes.ASSIGNER_ROLE and case.status not in ['已結案', '已轉派'] + codes.NOT_DISPATCHED %}
+  <form method="post" action="{{ url_for('case_assign', cid=case._id) }}" class="btn-row"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <label for="worker_id" class="sr-only">關訪員</label>
+    <select name="worker_id" id="worker_id">{% for w in org_workers %}
+      <option value="{{ w._id }}" {{ 'selected' if w._id == case.worker_id }} {{ 'disabled' if w.missing }}>{{ w.name }}{% if w.missing %}（尚未{{ w.missing|join('、') }}）{% endif %}</option>{% endfor %}</select>
+    <button class="btn">{{ '指派關訪員' if case.status == '待指派' else '改派關訪員' }}</button>
+  </form>
+  <p class="hint">只能指派完成基礎與專題課程、實務見習並經審查合格的關訪員。</p>
+  {% elif case.status == '待主管簽核' %}<p class="muted">等縣市督導／主管檢核簽署後才會派到受案單位。</p>
+  {% endif %}
+</section>
+
+{% if case.status not in ['已結案', '已轉派'] %}
+<section class="card">
+  <h2>時限 <small>已訪視 {{ p.visit_count }}/{{ p.target }} 次</small></h2>
+  {{ deadline_list(p.tasks) }}
+</section>
+{% endif %}
+
+<div class="grid-2">
+  <div>
+    <section class="card">
+      <h2>派案單</h2>
+      <p>{{ case.summary }}</p>
+      <h3>請關訪員協助事項</h3>
+      <ul>{% for d in case.dispatch_items %}<li><b>{{ d.item }}</b>：{{ d.note or '—' }}</li>{% endfor %}</ul>
+      <h3>案家成員</h3>
+      <table>
+        <tr><th>姓名</th><th>關係</th><th>出生</th><th>身分</th></tr>
+        {% for m in case.members %}
+        <tr><td>{{ m.name }}</td><td>{{ m.relation }}</td><td>{{ m.birth }}</td>
+          <td>{% if m.is_target %}<span class="pill"><b>被通報兒少</b></span>{% elif m.is_caregiver %}<span class="pill">主要照顧者</span>{% else %}同住者{% endif %}</td></tr>
+        {% endfor %}
+      </table>
+      <h3>聯絡資料</h3>
+      <p>電話 {{ case.phone }}<br>地址 {{ case.address }}</p>
+      {% if not case.pii_open %}
+        {% if me.role in ['org_window', 'window', 'supervisor'] %}
+        <details class="reveal">
+          <summary>查看完整姓名與聯絡資料</summary>
+          <form method="post" action="{{ url_for('case_reveal', cid=case._id) }}" class="mt-1"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <label for="reason">查看事由</label>
+            <select name="reason" id="reason" required>{% for r in codes.REVEAL_REASONS %}<option>{{ r }}</option>{% endfor %}</select>
+            <label for="reveal-note">說明</label>
+            <input type="text" name="note" id="reveal-note" placeholder="選「其他」時必填">
+            <button class="btn small mt-1">查看（會留下紀錄）</button>
+          </form>
+        </details>
+        {% else %}<p class="hint">姓名與聯絡資料已遮罩，需要時請向帶領社工確認。</p>{% endif %}
+      {% elif me.role != 'worker' %}<p class="hint">完整資料開放中（{{ codes.REVEAL_MINUTES }} 分鐘），這次查看已記錄在稽核紀錄。</p>
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <h2>訪視紀錄與評估趨勢</h2>
+      {% if p.visits %}
+      <table class="assess-table">
+        <tr><th>面向／子項</th>{% for v in p.visits %}<th><a href="{{ url_for('visit_detail', vid=v._id) }}">第{{ v.seq }}次</a></th>{% endfor %}</tr>
+        {% for dim, item in codes.ASSESSMENT_ITEMS %}
+        {% set i = loop.index0 %}
+        <tr><td><small>{{ dim }}</small><br>{{ item }}</td>
+          {% for v in p.visits %}
+            {% set g = v.assessments[i].grade if v.assessments|length > i else 0 %}
+            <td class="grade-{{ g }}">{{ codes.GRADES.get(g, '—') }}</td>
+          {% endfor %}</tr>
+        {% endfor %}
+        <tr><td>紀錄狀態</td>{% for v in p.visits %}<td>{{ status_pill(v.status) }}</td>{% endfor %}</tr>
+      </table>
+      {% else %}<p class="empty-state">尚無訪視紀錄</p>{% endif %}
+    </section>
+
+    {% if closure %}
+    <section class="card" id="closure">
+      <h2>結案評估　{{ status_pill(closure.status) }}</h2>
+      <p><b>評估日期：</b>{{ closure.eval_date }}（{{ closure.submitted_by }} 填寫）</p>
+      <p><b>案家現況：</b>{{ closure.status_desc }}</p>
+      <p><b>結案原因：</b>{{ closure.reasons|join('、') }}</p>
+      <p><b>風險因子：</b>{{ closure.risk_factors|join('、') or '無' }}</p>
+      <p><b>已提供資源：</b>{{ closure.resources_given or '—' }}</p>
+      <p class="hint">流程：關訪員填寫 → 受案單位窗口簽署 → 集中篩派案窗口決定 → 縣市督導／主管覆核。</p>
+      <ul class="timeline">
+        {% for s in closure.steps %}
+        <li class="{{ 'danger' if s.action == '不同意' else '' }}"><b>{{ s.stage }}：{{ s.action }}</b>・{{ s.by }}（{{ s.role }}）<small>　{{ s.at }}</small>{% if s.note %}<br>{{ s.note }}{% endif %}{{ sign_img(s) }}</li>
+        {% endfor %}
+      </ul>
+      {% if me.role == 'org_window' and closure.status == '待受案單位簽署' %}
+      <form method="post" action="{{ url_for('closure_org_sign', clid=closure._id) }}" data-sign-form><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="signature">
+        <label>檢核意見</label><textarea name="note"></textarea>
+        <button class="mt-1 btn" data-sign="檢核結案評估表無誤，簽署後轉回集中篩派案窗口。">檢核無誤，簽名轉回集中篩派案窗口</button>
+      </form>
+      {% elif me.role == 'window' and closure.status == '待窗口決定' %}
+      <form method="post" action="{{ url_for('closure_decide', clid=closure._id) }}" data-sign-form><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="signature">
+        <label>窗口決定</label>
+        <select name="decision">{% for d in codes.CLOSURE_DECISIONS %}<option>{{ d }}</option>{% endfor %}</select>
+        <label>說明</label><textarea name="note"></textarea>
+        <button class="mt-1 btn" data-sign="確認窗口決定，簽名後送縣市督導／主管覆核。">簽名，送縣市督導／主管覆核</button>
+      </form>
+      {% elif me.role == 'supervisor' and closure.status == '待主管覆核' %}
+      <p><b>窗口決定：</b>{{ closure.decision }}</p>
+      <form method="post" action="{{ url_for('closure_approve', clid=closure._id) }}" data-sign-form><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="signature">
+        <label>主管意見</label><textarea name="note" placeholder="不同意時請說明原因"></textarea>
+        <div class="mt-1 btn-row">
+          <button class="btn" name="result" value="同意" data-sign="同意窗口的結案決定，簽名後生效。">同意並簽名</button>
+          <button class="btn ghost" name="result" value="不同意">不同意，退回窗口重新決定</button>
+        </div>
+      </form>
+      {% endif %}
+    </section>
+    {% endif %}
+  </div>
+
+  <aside class="overview" aria-label="案件紀錄">
+    {{ overview_head("案件紀錄") }}
+    <section class="card" id="contacts">
+      <h2>聯繫紀錄</h2>
+      <ul class="timeline">
+        {% for c in case.contacts|reverse %}
+        <li class="{{ 'warn' if c.result in ['未接', '改期'] else ('danger' if c.result == '拒訪' else '') }}">
+          <b>{{ c.at }}</b> {{ c.method }}・{{ c.target }}・<b>{{ c.result }}</b>
+          {% if c.appointment %}<br><small>約定訪視 {{ c.appointment }}</small>{% endif %}
+          {% if c.note %}<br><small>{{ c.note }}</small>{% endif %}
+        </li>
+        {% else %}<li class="muted">尚無聯繫紀錄</li>{% endfor %}
+      </ul>
+      {% if me.role in ['worker', 'intern', 'window'] and case.status not in ['已結案', '已轉派'] %}
+      <form method="post" action="{{ url_for('contact_add', cid=case._id) }}" class="mt-2"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <div class="cols-2 row">
+          <div><label>時間</label><input type="datetime-local" name="at" value="{{ now_value }}" required></div>
+          <div><label>方式</label><select name="method">{% for m in codes.CONTACT_METHODS %}<option>{{ m }}</option>{% endfor %}</select></div>
+          <div><label>對象</label><input type="text" name="target" placeholder="母、父…" required></div>
+          <div><label>結果</label><select name="result" id="contact-result">{% for r in codes.CONTACT_RESULTS %}<option>{{ r }}</option>{% endfor %}</select></div>
+        </div>
+        <div id="appointment-box"><label>約定訪視日期</label><input type="date" name="appointment"></div>
+        <div class="my-1"><label>備註</label><input type="text" name="note"></div>
+        <button class="btn small">新增聯繫紀錄</button>
+      </form>
+      {% endif %}
+    </section>
+
+    {% if me.role in codes.RECORDING_LISTEN_ROLES %}
+    <section class="card" id="recordings">
+      <h2>家訪錄音</h2>
+      {% for r in recordings %}
+      <p><a href="{{ url_for('recording_detail', rid=r._id) }}">{{ r.created_at }}</a>
+        <span class="pill {{ 'ok' if r.status in ['已轉錄', '已校對'] else 'danger' if r.status == '轉錄失敗' else 'warn' }}">{{ r.status }}</span>
+        <br><small>{{ r.uploader_name }}・{{ (r.duration // 60) }} 分 {{ r.duration % 60 }} 秒{% if not r.file %}・音檔已刪除{% endif %}</small></p>
+      {% else %}<p class="empty-state">尚無錄音</p>{% endfor %}
+    </section>
+    {% endif %}
+
+    <section class="card">
+      <h2>外訪報備紀錄</h2>
+      {% for s in safety %}
+      <p><b>{{ s.depart_at }}</b> {{ s.worker_name }} <span class="pill {{ 'gray' if s.status == '已報平安' else 'danger' if s.status in ['求救', '逾時未回報'] else 'ok' }}">{{ s.status }}</span>
+        <br><small>風險背景：{{ s.risks|join('、') or '無' }}；同行：{{ s.companion or '無' }}</small></p>
+      {% else %}<p class="empty-state">尚無報備紀錄</p>{% endfor %}
+    </section>
+
+    <section class="card">
+      <h2>風險回報</h2>
+      {% for a in alerts %}
+      <p><span class="pill {{ a.level }}">{{ a.type }}</span> {{ a.message }}<br>
+        <small>{{ a.created_at }} 回報・{% if a.status == '已簽收' %}{{ a.ack_by }} 於 {{ a.ack_at }} 簽收{% if a.ack_signature %}<img class="sign-img" src="{{ a.ack_signature }}" alt="{{ a.ack_by }} 的簽名">{% endif %}{% else %}<b>待簽收</b>，期限 {{ a.due_at }}{% endif %}</small></p>
+      {% else %}<p class="empty-state">沒有回報紀錄</p>{% endfor %}
+    </section>
+  </aside>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  // 只有「約成」時才顯示約定訪視日期
+  const result = document.getElementById("contact-result");
+  if (result) {
+    const toggle = () => document.getElementById("appointment-box").classList.toggle("is-hidden", !(result.value === "約成"));
+    result.addEventListener("change", toggle);
+    toggle();
+  }
+</script>
+{% endblock %}

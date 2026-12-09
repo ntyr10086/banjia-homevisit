@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_pill, overview_head, sign_img %}
+{% from "_custody.html" import show_sections %}
+{% block title %}社工訪視報告{% endblock %}
+{% block content %}
+{% set d = r.data %}
+{% set want = cf.PART_BY_TYPE.get(d.visit_type) %}
+<div class="page-head">
+  <div><h1>{{ d.court_no or '（未填法院案號）' }}　{{ status_pill(r.status) }}</h1>
+    <p>{{ d.visit_type or '未選訪視類型' }}・訪視社工 <b>{{ r.author_name }}</b>・{{ r.updated_at }} 更新{% if r.submitted_at %}・{{ r.submitted_at }} 送出{% endif %}</p></div>
+  <div class="btn-row">
+    <button type="button" class="btn ghost" data-print-mode="main">列印報告（第四部分另封）</button>
+    <button type="button" class="btn ghost" data-print-mode="sealed">列印第四部分</button>
+    {% if me._id == r.author_id and r.status in ['草稿', '退回修改'] %}<a class="btn" href="{{ url_for('custody_edit', rid=r._id) }}">繼續填寫</a>{% endif %}
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="cf-report">
+    <section class="card cf-part">
+      <h2>報告首頁</h2>
+      {{ show_sections(cf.PARTS[0][3], d) }}
+    </section>
+
+    <section class="card cf-part">
+      <h2>第一部分：訪視對象基本資料與聯繫過程</h2>
+      <div class="cf-show">
+        <h3>（一）聲請人／相對人／其他關係人</h3>
+        {% if r.parties %}
+        <table>
+          <tr><th>身分</th><th>姓名</th><th>性別／年齡</th><th>職業／教育</th><th>族群屬性</th><th>電話</th><th>戶籍地／聯絡處</th></tr>
+          {% for p in r.parties %}
+          <tr><td>{{ p.role or '—' }}{% if p.relation %}（{{ p.relation }}）{% endif %}</td><td>{{ p.name }}</td>
+            <td>{{ p.gender or '—' }}・{{ p.age or '—' }}</td><td>{{ p.job or '—' }}・{{ p.edu or '—' }}</td>
+            <td>{{ p.nationality or '—' }}{% if p.ethnic %}（{{ p.ethnic }}）{% endif %}</td><td>{{ p.phone or '—' }}</td><td>{{ p.address or '—' }}</td></tr>
+          {% endfor %}
+        </table>
+        {% else %}<p class="muted">未填寫</p>{% endif %}
+      </div>
+      <div class="cf-show">
+        <h3>（一）未成年子女</h3>
+        {% if r.children %}
+        <table>
+          <tr><th>姓名</th><th>性別／年齡</th><th>教育程度</th><th>就讀學校</th><th>重要他人</th><th>居住地</th></tr>
+          {% for c in r.children %}
+          <tr><td>{{ c.name }}</td><td>{{ c.gender or '—' }}・{{ c.age or '—' }}</td><td>{{ c.edu or '—' }}</td><td>{{ c.school or '—' }}</td>
+            <td>{{ c.others or '—' }}</td><td>{{ c.residence or '—' }}{% if c.residence_note %}（{{ c.residence_note }}）{% endif %}</td></tr>
+          {% endfor %}
+        </table>
+        {% else %}<p class="muted">未填寫</p>{% endif %}
+      </div>
+      <div class="cf-show">
+        <h3>（二）聯繫紀錄</h3>
+        {% if r.contacts %}
+        <table>
+          <tr><th>日期</th><th>方式</th><th>對象</th><th>聯繫內容</th><th>約定訪視地點</th></tr>
+          {% for ct in r.contacts %}<tr><td>{{ ct.date }}</td><td>{{ ct.method or '—' }}</td><td>{{ ct.target or '—' }}</td><td>{{ ct.content }}</td><td>{{ ct.place or '—' }}</td></tr>{% endfor %}
+        </table>
+        {% else %}<p class="muted">未填寫</p>{% endif %}
+      </div>
+      {{ show_sections(cf.PARTS[1][3], d) }}
+    </section>
+
+    {% if want != 'p3' %}
+    <section class="card cf-part">
+      <h2>第二部分：酌定親權／會面探視的訪視事項及評估</h2>
+      {{ show_sections(cf.PARTS[2][3], d) }}
+    </section>
+    {% endif %}
+    {% if want != 'p2' %}
+    <section class="card cf-part">
+      <h2>第三部分：改定親權／會面探視的訪視事項及評估</h2>
+      {{ show_sections(cf.PARTS[3][3], d) }}
+    </section>
+    {% endif %}
+
+    <section class="card cf-part cf-sealed">
+      <h2>第四部分：未成年子女訪視內容與評估 <span class="secret-tag">密封</span></h2>
+      <div class="notice">此部分務必保密處理，單獨以信封密封，隨訪視報告一併陳交法院參考。</div>
+      {{ show_sections(cf.PARTS[4][3], d) }}
+    </section>
+    <section class="card cf-part cf-sealed-note">
+      <h2>第四部分：未成年子女訪視內容與評估</h2>
+      <p>本部分另以信封密封，隨報告陳交法院。</p>
+    </section>
+
+    <section class="card cf-part">
+      <h2>第五部分：綜合評估及具體建議</h2>
+      {{ show_sections(cf.PARTS[5][3], d) }}
+    </section>
+    <section class="card cf-part">
+      <h2>第六部分：檢附的相關資料</h2>
+      {{ show_sections(cf.PARTS[6][3], d) }}
+      <p class="cf-sign">填表人：{{ r.author_name }}（簽名、代碼或核章）　填表日期：{{ (r.submitted_at or r.updated_at)[:10] }}</p>
+    </section>
+  </div>
+
+  <aside class="overview" aria-label="覆核">
+    {{ overview_head("覆核") }}
+    <section class="card">
+      <h2>覆核紀錄</h2>
+      <ul class="timeline">
+        {% for rv in r.reviews %}
+        <li class="{{ 'warn' if rv.action == '退回修改' }}"><b>{{ rv.action }}</b>・{{ rv.by }}（{{ rv.role }}）<small>{{ rv.at }}</small>
+          {% if rv.comment %}<br>{{ rv.comment }}{% endif %}{{ sign_img(rv) }}</li>
+        {% else %}
+        <li class="muted">{{ '等待主管覆核' if r.status == '待主管覆核' else '還沒有送出' if r.status == '草稿' else '—' }}</li>
+        {% endfor %}
+      </ul>
+      {% if me.role == 'supervisor' and r.status == '待主管覆核' %}
+      <form method="post" action="{{ url_for('custody_review', rid=r._id) }}" class="cf-review" data-sign-form>
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="signature">
+        <label for="comment">覆核意見</label>
+        <textarea name="comment" id="comment" rows="3" placeholder="退回時必填：寫下要修改的地方"></textarea>
+        <div class="btn-row">
+          <button class="btn" name="action" value="核定" data-sign="核定這份社工訪視報告，簽名後可陳送法院。">核定並簽名</button>
+          <button class="btn ghost" name="action" value="退回修改">退回修改</button>
+        </div>
+      </form>
+      {% endif %}
+    </section>
+    <section class="card">
+      <h2>注意事項</h2>
+      <ul class="hint">
+        <li>第四部分與子女意願書要密封，不給兩造閱卷；列印報告時會自動抽出。</li>
+        <li>不要在報告中轉述子女要求保密的內容；綜合評估時注意保密的論述方式。</li>
+        <li>主管以外的人員查看本報告都會記錄在個資稽核。</li>
+      </ul>
+    </section>
+  </aside>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // 列印：報告本體（第四部分換成「另封」說明）或只印第四部分
+  document.querySelectorAll("[data-print-mode]").forEach((b) => b.addEventListener("click", () => {
+    const cls = "print-" + b.dataset.printMode;
+    document.body.classList.add(cls);
+    window.print();
+    document.body.classList.remove(cls);
+  }));
+</script>
+{% endblock %}
