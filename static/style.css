@@ -697,6 +697,16 @@ input[type=checkbox], input[type=radio] { accent-color: var(--ink-strong); width
   .appbar-title { max-width: none; text-align: center; font-size: 16px; }
   .who-name { display: none; }
   .toolbar { padding: 0 8px; overflow-x: auto; scrollbar-width: none; }
+  /* 項目不壓縮（否則文字會跑到下一個圖示上），放不下就左右滑動；右側登出固定在最右邊 */
+  .toolbar-main, .toolbar-main a, .toolbar-end, .toolbar-end > * { flex: none; }
+  .toolbar-end { position: sticky; right: -8px; background: var(--card); padding-right: 8px; }
+}
+@media (max-width: 600px) {
+  .toolbar { gap: 8px; }
+  .toolbar a { padding: 0 10px; gap: 6px; }
+  .toolbar-end { padding-left: 6px; }
+  .tool-icon[data-print] { display: none; }        /* 手機很少列印，把位置讓給選單 */
+  .toolbar .tool-exit { font-size: 0; gap: 0; margin-left: 0; }  /* 登出只留圖示，文字仍給螢幕報讀 */
 }
 @media (max-width: 820px) {
   .grid-2, .grid-half, .login-wrap { grid-template-columns: 1fr; }
