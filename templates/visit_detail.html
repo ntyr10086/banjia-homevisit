@@ -8,6 +8,13 @@
   <a class="btn ghost" href="{{ url_for('case_detail', cid=case._id) }}">回案件</a>
 </div>
 
+{% if fmap %}
+<section class="card">
+  <h2>家系圖 <small>第 {{ fmap.version }} 版・{{ fmap.drawn_at }}{% if fmap.informant %}・{{ fmap.informant }}{% endif %}</small></h2>
+  <a href="{{ url_for('family_map', cid=case._id, v=fmap.version) }}"><svg class="gm-mini" data-genogram-static="{{ fmap|tojson|forceescape }}" data-which="geno" role="img" aria-label="家系圖"></svg></a>
+</section>
+{% endif %}
+
 {% if v.protection %}<div class="notice danger">本次勾選兒少保護情事：{{ v.protection|join('、') }}</div>{% endif %}
 {% if v.vulnerable %}<div class="notice">本次勾選脆弱需求：{{ v.vulnerable|join('、') }}</div>{% endif %}
 
@@ -72,3 +79,4 @@
   </aside>
 </div>
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='genogram.js') }}"></script>{% endblock %}

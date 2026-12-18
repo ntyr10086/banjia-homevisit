@@ -1113,3 +1113,5 @@ fieldset.person { background: var(--card); margin: 0; padding: 16px; }
 .gm-text, .gm-note, .gm-age { paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
 .gm-photo-btn { position: relative; cursor: pointer; }
 .gm-photo-btn.is-busy { opacity: .5; pointer-events: none; }
+.gm-visit > summary { cursor: pointer; }
+.gm-visit .btn { margin-top: 8px; }

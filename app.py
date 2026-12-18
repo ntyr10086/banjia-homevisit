@@ -445,7 +445,9 @@ def family_map(user, cid):
         abort(404)
     shown = current if not current or pii_open(user, case) else fm.masked(current)
     photo = db.family_photos.find_one({"_id": current["photo_id"]}) if current and current.get("photo_id") else None
-    return render_template("family_map.html", case=masked_case(user, case), fmap=shown, versions=versions,
+    sync = fm.members_from_map(current, case.get("members")) if current and current is (versions[0] if versions else None) \
+        and user["role"] == "worker" and case.get("worker_id") == user["_id"] else None
+    return render_template("family_map.html", case=masked_case(user, case), fmap=shown, versions=versions, sync=sync,
                            can_draw=can_draw_family(user, case) and (not want or current is versions[0]),
                            photo=photo if photo and photo.get("file") and user["role"] in ("worker", "intern", "supervisor") else None,
                            today=now().strftime("%Y-%m-%d"))
@@ -471,6 +473,25 @@ def family_map_save(user, cid):
     db.family_maps.insert_one(doc)
     audit(user, "更新家系圖與生態圖", case, f"第 {doc['version']} 版，成員 {len(data['people'])} 位")
     return jsonify({"ok": True, "version": doc["version"], "url": url_for("family_map", cid=cid)})
+
+
+@app.route("/cases/<cid>/family/members", methods=["POST"])
+@login_required("worker")
+def family_sync_members(user, cid):
+    """承辦關訪員確認後，用最新一版家系圖（同住成員＋案主）更新派案單的案家成員。"""
+    case = get_case_or_404(user, cid)
+    current = latest_family_map(cid)
+    if not current or not can_draw_family(user, case):
+        abort(403)
+    members = fm.members_from_map(current, case.get("members"))
+    if not members or sum(m["is_target"] for m in members) != 1:
+        flash("家系圖上要標出案主，並圈出同住的人，才能更新案家成員", "error")
+        return redirect(url_for("family_map", cid=cid))
+    members = [{k: m[k] for k in ("name", "relation", "birth", "is_target", "is_caregiver")} for m in members]
+    db.cases.update_one({"_id": cid}, {"$set": {"members": members}})
+    audit(user, "依家系圖更新案家成員", case, f"第 {current['version']} 版，{len(members)} 位")
+    flash(f"已依家系圖第 {current['version']} 版更新案家成員（{len(members)} 位）", "ok")
+    return redirect(url_for("case_detail", cid=cid))
 
 
 @app.route("/cases/<cid>/family/photo", methods=["POST"])
@@ -712,8 +733,12 @@ def visit_new(user, cid):
     r = db.recordings.find_one({"_id": request.args.get("rec", "")})
     if r and r["case_id"] == cid and can_use_recording(user, r, case):
         prefill = {"summary": r.get("summary") or "", "recording_id": r["_id"], "visit_date": r["created_at"][:10]}
+    fmap = latest_family_map(cid)
+    if fmap and not pii_open(user, case):
+        fmap = fm.masked(fmap)
     return render_template("visit_form.html", case=case, seq=seq, form=prefill,
-                           last=last[0] if last else None, today=now().strftime("%Y-%m-%d"))
+                           last=last[0] if last else None, today=now().strftime("%Y-%m-%d"),
+                           fmap=fmap, fmap_summary=fm.summary(fmap))
 
 
 @app.route("/visits/<vid>")
@@ -722,7 +747,12 @@ def visit_detail(user, vid):
     visit = db.visits.find_one({"_id": vid}) or abort(404)
     case = get_case_or_404(user, visit["case_id"])
     history = db.visits.find({"case_id": case["_id"]}, sort=("seq", 1))
-    return render_template("visit_detail.html", v=visit, case=case, history=history)
+    at = visit.get("submitted_at") or now_str()
+    maps = [m for m in db.family_maps.find({"case_id": case["_id"]}, sort=("version", -1)) if m["created_at"] <= at]
+    fmap = maps[0] if maps else None
+    if fmap and not pii_open(user, case):
+        fmap = fm.masked(fmap)
+    return render_template("visit_detail.html", v=visit, case=case, history=history, fmap=fmap)
 
 
 @app.route("/visits/<vid>/review", methods=["POST"])

@@ -195,3 +195,37 @@ def test_recognize_uses_local_ollama(monkeypatch):
     monkeypatch.setattr(fv, "_ask_ollama", boom)
     data, mode = fv.recognize(PNG, "image/png")
     assert "示範" in mode and len(data["people"]) == 6
+
+
+# ---------------------------------------------------------------- 帶入表單
+def test_summary_for_visit_form(db):
+    fmap = db.family_maps.find()[0]  # 展示資料 C115-0072
+    s = fm.summary(fmap)
+    assert "同住：母、女" in s[7] and "母與外婆親近" in s[7] and "母與父衝突" in s[7] and "分居" in s[7]
+    assert "兒科診所" in s[8] and "可開發：社區托育資源中心" in s[8]
+    assert "外婆（強支持" in s[9] and "母親職場（壓力來源" in s[9]
+
+
+def test_visit_form_offers_fill_and_detail_shows_map(db, login):
+    case = case_by_no(db, "C115-0072")
+    c = login("worker1")
+    page = c.get(f"/cases/{case['_id']}/visits/new").get_data(as_text=True)
+    assert "帶入家系圖整理的內容" in page and "data-genogram-static" in page
+    # 表單不預設：帶入是社工自己按按鈕，說明欄本身是空的
+    assert 'name="gnote_7" id="gnote_7" placeholder="簡述觀察">' in page
+    visit = db.visits.find({"case_id": case["_id"]}, sort=("seq", -1))[0]
+    assert "家系圖" in c.get(f"/visits/{visit['_id']}").get_data(as_text=True)
+
+
+def test_sync_members_from_map(db, login):
+    case = case_by_no(db, "C115-0072")
+    c = login("worker1")
+    assert "更新案家成員" in c.get(f"/cases/{case['_id']}/family").get_data(as_text=True)
+    r = c.post(f"/cases/{case['_id']}/family/members")
+    assert r.status_code == 302
+    members = db.cases.find_one({"_id": case["_id"]})["members"]
+    assert [m["relation"] for m in members] == ["母", "女"]
+    assert members[1]["is_target"] and members[0]["is_caregiver"] and members[0]["birth"] == "1996-02-20"
+    assert set(members[0]) == {"name", "relation", "birth", "is_target", "is_caregiver"}
+    assert login("intern1").post(f"/cases/{case['_id']}/family/members").status_code == 403
+    assert "更新案家成員" not in login("intern1").get(f"/cases/{case['_id']}/family").get_data(as_text=True)

@@ -157,3 +157,64 @@ def masked(fmap):
 def label(p):
     """成員在文字摘要裡的稱呼：優先用「與案主關係」，沒有就用姓名。"""
     return p.get("relation") or p.get("name") or SEX[p["sex"]] + "性成員"
+
+
+# ---------------------------------------------------------------- 帶入表單
+def _pair(fmap, a, b):
+    ppl = {p["id"]: p for p in fmap.get("people", [])}
+    return label(ppl[a]), label(ppl[b])
+
+
+def summary(fmap):
+    """把家系圖整理成訪視紀錄表「家庭關係」「家庭支持」說明欄的草稿（社工按按鈕才帶入，帶入後可改）。
+
+    回傳 {評估項目索引: 文字}，索引對應 codes.ASSESSMENT_ITEMS：
+    7＝照顧者與同住家人互動、8＝資源連結能力、9＝社會支持獲得。"""
+    if not fmap:
+        return {}
+    out = {}
+    ppl = {p["id"]: p for p in fmap.get("people", [])}
+    partners = {r["id"]: r for r in fmap.get("partners", [])}
+    rel = []
+    for r in fmap.get("emotions", []):
+        if r["a"] in ppl and r["b"] in ppl:
+            a, b = _pair(fmap, r["a"], r["b"])
+            rel.append(f"{a}對{b}{EMOTION[r['type']]}" if r["type"] == "violence" else f"{a}與{b}{EMOTION[r['type']]}")
+    for r in partners.values():
+        if r["type"] != "marriage" and r["a"] in ppl and r["b"] in ppl:
+            a, b = _pair(fmap, r["a"], r["b"])
+            rel.append(f"{a}與{b}{PARTNER[r['type']]}")
+    home = [label(p) for p in ppl.values() if p.get("household")]
+    if home or rel:
+        out[7] = "；".join(([f"同住：{'、'.join(home)}"] if home else []) + rel) + "（依家系圖）"
+
+    systems = fmap.get("systems", [])
+    linked = [s for s in systems if s["link"] in ("strong", "normal", "weak") and s["cat"] == "formal"]
+    potential = [s["name"] for s in systems if s["link"] == "none"]
+    stress = [s for s in systems if s["link"] == "stress"]
+    parts = []
+    if linked:
+        parts.append("已連結：" + "、".join(s["name"] + (f"（{s['note']}）" if s.get("note") else "") for s in linked))
+    if potential:
+        parts.append("可開發：" + "、".join(potential))
+    if parts:
+        out[8] = "；".join(parts) + "（依生態圖）"
+    informal = [s for s in systems if s["cat"] == "informal" and s["link"] in ("strong", "normal", "weak")]
+    support = [f"{s['name']}（{SYSTEM_LINK[s['link']]}支持{'，' + s['note'] if s.get('note') else ''}）" for s in informal]
+    support += [f"{s['name']}（壓力來源{'，' + s['note'] if s.get('note') else ''}）" for s in stress]
+    if support:
+        out[9] = "；".join(support) + "（依生態圖）"
+    return out
+
+
+def members_from_map(fmap, old_members):
+    """依家系圖產生派案單的「案家成員」：同住的人加上案主。出生日期沿用原本同姓名的成員，沒有就空白。"""
+    births = {m.get("name"): m.get("birth", "") for m in old_members or []}
+    out = []
+    for p in fmap.get("people", []):
+        if not (p.get("household") or p.get("target")) or p.get("deceased"):
+            continue
+        out.append({"name": p.get("name") or label(p), "relation": p.get("relation") or SEX[p["sex"]],
+                    "birth": births.get(p.get("name"), ""), "is_target": bool(p.get("target")),
+                    "is_caregiver": bool(p.get("caregiver")), "age": p.get("age", "")})
+    return out
