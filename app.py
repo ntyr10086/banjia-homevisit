@@ -19,6 +19,7 @@ from werkzeug.security import check_password_hash
 
 import codes
 import custody_form as cf
+import family_map as fm
 import recordings as rec
 import stt
 from ai_assistant import ask_assistant
@@ -396,9 +397,12 @@ def case_detail(user, cid):
                        for w in db.users.find({"role": "worker", "org": case.get("org", "")})]
     recs = [r for r in db.recordings.find({"case_id": cid}, sort=("created_at", -1))
             if can_use_recording(user, r, case)]
+    fmap = latest_family_map(cid)
+    if fmap and not pii_open(user, case):
+        fmap = fm.masked(fmap)
     return render_template("case_detail.html", case=masked_case(user, case), p=p, closure=closure,
                            safety=safety, alerts=alerts, recordings=recs, now_value=now().strftime("%Y-%m-%dT%H:%M"),
-                           org_workers=org_workers)
+                           org_workers=org_workers, fmap=fmap, can_draw=can_draw_family(user, case))
 
 
 @app.route("/cases/<cid>/reveal", methods=["POST"])
@@ -416,6 +420,51 @@ def case_reveal(user, cid):
     audit(user, "查看完整個資", case, reason + (f"：{note}" if note else ""))
     flash(f"已開放完整聯絡資料 {codes.REVEAL_MINUTES} 分鐘，這次查看已記錄", "ok")
     return redirect(url_for("case_detail", cid=cid))
+
+
+# ================================================================ 家系圖與生態圖
+def latest_family_map(cid):
+    items = db.family_maps.find({"case_id": cid}, sort=("version", -1))
+    return items[0] if items else None
+
+
+def can_draw_family(user, case):
+    """承辦關訪員與實習生（帶領社工的案件）可以畫；結案、轉派後只能看。"""
+    return user["role"] in ("worker", "intern") and case["status"] not in ("已結案", "已轉派")
+
+
+@app.route("/cases/<cid>/family")
+@login_required()
+def family_map(user, cid):
+    case = get_case_or_404(user, cid)
+    versions = db.family_maps.find({"case_id": cid}, sort=("version", -1))
+    want = request.args.get("v", type=int)
+    current = next((m for m in versions if m["version"] == want), None) if want else (versions[0] if versions else None)
+    if want and not current:
+        abort(404)
+    shown = current if not current or pii_open(user, case) else fm.masked(current)
+    return render_template("family_map.html", case=masked_case(user, case), fmap=shown, versions=versions,
+                           can_draw=can_draw_family(user, case) and (not want or current is versions[0]),
+                           today=now().strftime("%Y-%m-%d"))
+
+
+@app.route("/cases/<cid>/family", methods=["POST"])
+@login_required("worker", "intern")
+def family_map_save(user, cid):
+    case = get_case_or_404(user, cid)
+    if not can_draw_family(user, case):
+        abort(403)
+    data, errors = fm.clean(request.get_json(silent=True))
+    if errors:
+        return jsonify({"ok": False, "error": "；".join(errors)}), 400
+    old = latest_family_map(cid)
+    data = fm.keep_real_names(data, old)
+    doc = dict(data, _id=new_id("fm"), case_id=cid, case_no=case["case_no"],
+               version=(old["version"] + 1) if old else 1, drawn_at=now().strftime("%Y-%m-%d"),
+               by_id=user["_id"], by_name=user["name"], source="手繪", created_at=now_str())
+    db.family_maps.insert_one(doc)
+    audit(user, "更新家系圖與生態圖", case, f"第 {doc['version']} 版，成員 {len(data['people'])} 位")
+    return jsonify({"ok": True, "version": doc["version"], "url": url_for("family_map", cid=cid)})
 
 
 @app.route("/audit")

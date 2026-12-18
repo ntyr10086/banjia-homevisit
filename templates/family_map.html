@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}家系圖與生態圖{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>家系圖與生態圖・{{ case.case_no }}</h1>
+  <p>{% if fmap %}第 {{ fmap.version }} 版・{{ fmap.drawn_at }} 由 {{ fmap.by_name }} 繪製{% if fmap.informant %}・資料提供：{{ fmap.informant }}{% endif %}{% else %}還沒有畫過。家訪時邊聊邊畫，畫完按「存檔」。{% endif %}</p></div>
+  <a class="btn ghost" href="{{ url_for('case_detail', cid=case._id) }}">回案件</a></div>
+
+<section class="card gm" data-genogram data-editable="{{ '1' if can_draw else '0' }}" data-save-url="{{ url_for('family_map_save', cid=case._id) }}">
+  <script type="application/json">{{ (fmap or none)|tojson }}</script>
+  <div class="gm-toolbar">
+    <div class="gm-seg" role="group" aria-label="切換圖">
+      <button type="button" class="is-on" data-view="geno">家系圖</button>
+      <button type="button" data-view="eco">生態圖</button>
+    </div>
+    {% if can_draw %}
+    <div class="gm-seg" role="group" aria-label="工具">
+      <button type="button" class="is-on" data-tool="pen">手繪</button>
+      <button type="button" data-tool="move">選取</button>
+    </div>
+    <button type="button" class="btn small ghost" data-act="undo">復原</button>
+    <button type="button" class="btn small" data-act="save">存檔（第 {{ (fmap.version + 1) if fmap else 1 }} 版）</button>
+    {% endif %}
+  </div>
+  <div class="gm-body">
+    <div class="gm-stage">
+      <svg class="gm-canvas{{ ' is-readonly' if not can_draw }}" role="img" aria-label="家系圖畫布"></svg>
+      <div class="gm-chips" hidden></div>
+    </div>
+    <aside class="gm-panel" aria-live="polite"></aside>
+  </div>
+  <p class="gm-status hint" aria-live="polite"></p>
+</section>
+
+{% if versions|length > 1 %}
+<section class="card">
+  <h2>歷次版本</h2>
+  <ul class="timeline">{% for v in versions %}
+    <li>{% if fmap and v.version == fmap.version %}<b>第 {{ v.version }} 版（目前顯示）</b>{% else %}<a href="{{ url_for('family_map', cid=case._id, v=v.version) }}">第 {{ v.version }} 版</a>{% endif %}・{{ v.drawn_at }}・{{ v.by_name }}<small>　成員 {{ v.people|length }} 位、外部系統 {{ v.systems|length }} 個</small></li>
+  {% endfor %}</ul>
+</section>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='genogram.js') }}"></script>{% endblock %}
