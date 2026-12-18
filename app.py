@@ -20,6 +20,7 @@ from werkzeug.security import check_password_hash
 import codes
 import custody_form as cf
 import family_map as fm
+import family_vision as fv
 import recordings as rec
 import stt
 from ai_assistant import ask_assistant
@@ -443,8 +444,10 @@ def family_map(user, cid):
     if want and not current:
         abort(404)
     shown = current if not current or pii_open(user, case) else fm.masked(current)
+    photo = db.family_photos.find_one({"_id": current["photo_id"]}) if current and current.get("photo_id") else None
     return render_template("family_map.html", case=masked_case(user, case), fmap=shown, versions=versions,
                            can_draw=can_draw_family(user, case) and (not want or current is versions[0]),
+                           photo=photo if photo and photo.get("file") and user["role"] in ("worker", "intern", "supervisor") else None,
                            today=now().strftime("%Y-%m-%d"))
 
 
@@ -459,12 +462,51 @@ def family_map_save(user, cid):
         return jsonify({"ok": False, "error": "；".join(errors)}), 400
     old = latest_family_map(cid)
     data = fm.keep_real_names(data, old)
+    photo_id = str((request.get_json(silent=True) or {}).get("photo_id") or "")
+    photo = db.family_photos.find_one({"_id": photo_id, "case_id": cid}) if photo_id else None
     doc = dict(data, _id=new_id("fm"), case_id=cid, case_no=case["case_no"],
                version=(old["version"] + 1) if old else 1, drawn_at=now().strftime("%Y-%m-%d"),
-               by_id=user["_id"], by_name=user["name"], source="手繪", created_at=now_str())
+               by_id=user["_id"], by_name=user["name"], source="拍照辨識" if photo else "手繪",
+               photo_id=photo["_id"] if photo else "", created_at=now_str())
     db.family_maps.insert_one(doc)
     audit(user, "更新家系圖與生態圖", case, f"第 {doc['version']} 版，成員 {len(data['people'])} 位")
     return jsonify({"ok": True, "version": doc["version"], "url": url_for("family_map", cid=cid)})
+
+
+@app.route("/cases/<cid>/family/photo", methods=["POST"])
+@login_required("worker", "intern")
+def family_photo(user, cid):
+    """拍照或掃描手繪的家系圖 → 本機 Ollama 看圖辨識 → 回傳資料放進畫布，社工確認後才存檔。"""
+    case = get_case_or_404(user, cid)
+    if not can_draw_family(user, case):
+        abort(403)
+    f = request.files.get("photo")
+    mime = rec.base_mime(f.mimetype) if f else ""
+    if not f or mime not in fv.ALLOWED_TYPES:
+        return jsonify({"ok": False, "error": "請上傳照片（jpg、png、webp）"}), 400
+    raw = f.read()
+    if not raw or len(raw) > fv.MAX_BYTES:
+        return jsonify({"ok": False, "error": "照片是空的或超過 10 MB"}), 400
+    data, mode = fv.recognize(raw, mime)
+    pid = new_id("ph")
+    db.family_photos.insert_one({"_id": pid, "case_id": cid, "file": rec.save_encrypted(pid, raw), "mime": mime,
+                                 "by_id": user["_id"], "by_name": user["name"], "mode": mode,
+                                 "created_at": now_str(), "delete_after": rec.delete_after()})
+    audit(user, "上傳家系圖照片", case, mode)
+    return jsonify({"ok": True, "data": data, "mode": mode, "photo_id": pid})
+
+
+@app.route("/family-photos/<pid>")
+@login_required("worker", "intern", "supervisor")
+def family_photo_view(user, pid):
+    ph = db.family_photos.find_one({"_id": pid})
+    if not ph or not ph.get("file"):
+        abort(404)
+    case = get_case_or_404(user, ph["case_id"])
+    audit(user, "查看家系圖照片", case)
+    resp = Response(rec.load_decrypted(ph["file"]), mimetype=ph["mime"])
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.route("/audit")
@@ -1088,6 +1130,11 @@ def purge_expired_recordings():
         if r.get("file") and r["delete_after"] <= now_str():
             rec.delete_file(r["file"])
             db.recordings.update_one({"_id": r["_id"]}, {"$set": {"file": "", "audio_deleted_at": now_str()}})
+            n += 1
+    for ph in db.family_photos.find():  # 家系圖照片同樣到期刪除，只留辨識後的資料
+        if ph.get("file") and ph["delete_after"] <= now_str():
+            rec.delete_file(ph["file"])
+            db.family_photos.update_one({"_id": ph["_id"]}, {"$set": {"file": ""}})
             n += 1
     return n
 

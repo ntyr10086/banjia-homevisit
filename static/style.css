@@ -1111,3 +1111,5 @@ fieldset.person { background: var(--card); margin: 0; padding: 16px; }
 }
 /* 姓名與註記加一圈底色描邊，線從後面經過時字仍然清楚 */
 .gm-text, .gm-note, .gm-age { paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
+.gm-photo-btn { position: relative; cursor: pointer; }
+.gm-photo-btn.is-busy { opacity: .5; pointer-events: none; }

@@ -745,7 +745,7 @@
       try {
         const r = await fetch(root.dataset.saveUrl, {
           method: "POST", headers: { "Content-Type": "application/json", "X-CSRFToken": typeof csrfToken === "function" ? csrfToken() : "" },
-          body: JSON.stringify(data),
+          body: JSON.stringify(Object.assign({}, data, { photo_id: photoId })),
         });
         const j = await r.json();
         if (!j.ok) { say(j.error); saveBtn.disabled = false; return; }
@@ -755,6 +755,56 @@
         say("存檔失敗，請確認網路後再試一次"); saveBtn.disabled = false;
       }
     });
+    // ---------- 拍照辨識：先在手機上把照片縮小（最長邊 1600px），再交給本機 Ollama 看圖
+    let photoId = "";
+    const photoInput = root.querySelector("[data-act='photo']");
+    function shrink(file) {
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+          const c = document.createElement("canvas");
+          c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+          c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+          URL.revokeObjectURL(img.src);
+          c.toBlob((b) => resolve(b || file), "image/jpeg", 0.85);
+        };
+        img.onerror = () => resolve(file);
+        img.src = URL.createObjectURL(file);
+      });
+    }
+    if (photoInput) photoInput.addEventListener("change", async () => {
+      const file = photoInput.files[0];
+      photoInput.value = "";
+      if (!file) return;
+      if (data.people.length && !window.confirm("辨識結果會取代目前畫布上的圖（存檔前都可以按「復原」回來），要繼續嗎？")) return;
+      const label = photoInput.closest("label");
+      label.classList.add("is-busy");
+      say("辨識中⋯ 本機 AI 看圖需要一點時間，請稍候");
+      try {
+        const fd = new FormData();
+        fd.append("photo", await shrink(file), "genogram.jpg");
+        const r = await fetch(photoInput.dataset.url, { method: "POST", body: fd, headers: { "X-CSRFToken": typeof csrfToken === "function" ? csrfToken() : "" } });
+        const j = await r.json();
+        if (!j.ok) { say(j.error); return; }
+        snapshot();
+        data = Object.assign({ people: [], partners: [], children: [], emotions: [], systems: [], informant: "" }, j.data);
+        photoId = j.photo_id;
+        sel = null; view = "geno";
+        root.querySelectorAll("[data-view]").forEach((x) => x.classList.toggle("is-on", x.dataset.view === "geno"));
+        const unsure = data.people.filter((p) => (p.note || "").startsWith("（請確認）")).length;
+        offer(`已用${j.mode}辨識：成員 ${data.people.length} 位、外部系統 ${data.systems.length} 個${unsure ? `，有 ${unsure} 位看不清楚（註記寫「請確認」）` : ""}。AI 可能認錯，請點人物逐一確認後再存檔。`,
+          [{ label: "保留辨識結果", apply: () => { data = JSON.parse(JSON.stringify(j.data)); photoId = j.photo_id; } }, { label: "不要，回到原本的圖", apply: () => { photoId = ""; } }],
+          null, true);
+        chips.classList.add("is-unsure");
+        draw(); openPanel(); say("");
+      } catch (err) {
+        say("上傳失敗，請確認網路後再試一次");
+      } finally {
+        label.classList.remove("is-busy");
+      }
+    });
+
     window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
 
     draw(); openPanel();

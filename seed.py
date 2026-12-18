@@ -45,7 +45,7 @@ def make_visit(case_id, worker_id, seq, days_ago, grades, status="核定", **ext
 def seed(force=False):
     if db.users.count() and not force:
         return
-    for name in ["users", "cases", "safety_checks", "visits", "alerts", "closures", "ai_logs", "audit_logs", "recordings", "custody_reports", "family_maps"]:
+    for name in ["users", "cases", "safety_checks", "visits", "alerts", "closures", "ai_logs", "audit_logs", "recordings", "custody_reports", "family_maps", "family_photos"]:
         getattr(db, name).delete_many({})
     import shutil
     import db as dbmod

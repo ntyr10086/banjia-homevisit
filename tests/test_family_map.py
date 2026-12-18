@@ -110,3 +110,88 @@ def test_case_page_shows_family_map(db, login):
     other = case_by_no(db, "C115-0098")
     page = login("window").get(f"/cases/{other['_id']}").get_data(as_text=True)
     assert "還沒有家系圖" in page and "畫家系圖與生態圖" not in page
+
+
+# ---------------------------------------------------------------- 拍照辨識（本機 Ollama）
+import io  # noqa: E402
+
+import family_vision as fv  # noqa: E402
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"fake-image" * 50
+
+
+def upload_photo(c, case, data=PNG, mime="image/png"):
+    return c.post(f"/cases/{case['_id']}/family/photo", data={"photo": (io.BytesIO(data), "g.png", mime)},
+                  content_type="multipart/form-data")
+
+
+def test_photo_demo_result_when_no_ollama(db, login):
+    case = case_by_no(db, "C115-0098")
+    r = upload_photo(login("worker1"), case)
+    j = r.get_json()
+    assert r.status_code == 200 and j["ok"] and "示範" in j["mode"]
+    assert len(j["data"]["people"]) == 6 and j["data"]["systems"]
+    ph = db.family_photos.find_one({"_id": j["photo_id"]})
+    assert PNG not in open(ph["file"], "rb").read()  # 照片加密保存
+    # 確認後存檔：記錄來源是拍照辨識
+    r = save(login("worker1"), case, dict(j["data"], photo_id=j["photo_id"]))
+    latest = db.family_maps.find({"case_id": case["_id"]})[0]
+    assert r.status_code == 200 and latest["source"] == "拍照辨識" and latest["photo_id"] == j["photo_id"]
+    assert "看原始照片" in login("worker1").get(f"/cases/{case['_id']}/family").get_data(as_text=True)
+
+
+def test_photo_only_images_and_only_drawers(db, login):
+    case = case_by_no(db, "C115-0098")
+    assert upload_photo(login("worker1"), case, data=b"%PDF", mime="application/pdf").status_code == 400
+    assert upload_photo(login("window"), case).status_code == 403
+    assert db.family_photos.count() == 0
+
+
+def test_photo_view_is_audited_and_scoped(db, login):
+    case = case_by_no(db, "C115-0098")
+    pid = upload_photo(login("worker1"), case).get_json()["photo_id"]
+    r = login("worker1").get(f"/family-photos/{pid}")
+    assert r.status_code == 200 and r.data == PNG and r.headers["Cache-Control"] == "no-store"
+    assert any(a["action"] == "查看家系圖照片" for a in db.audit_logs.find())
+    assert login("worker2").get(f"/family-photos/{pid}").status_code == 404
+    assert login("window").get(f"/family-photos/{pid}").status_code == 403
+
+
+def test_normalize_model_output_is_defensive():
+    raw = {
+        "people": [{"key": "a", "sex": "M", "relation": "父", "age": 40, "generation": 0, "x": 0.7},
+                   {"key": "b", "sex": "F", "relation": "母", "age": "abc", "generation": 0, "x": 0.2},
+                   {"key": "c", "sex": "?", "target": "true", "generation": 1, "unsure": True},
+                   {"key": "d", "sex": "F", "target": True, "generation": 1}],
+        "partners": [{"a": "a", "b": "b", "type": "divorced"}, {"a": "a", "b": "zz", "type": "marriage"}],
+        "children": [{"father": "a", "mother": "b", "child": "c"}, {"mother": "b", "child": "d", "type": "weird"}],
+        "emotions": [{"a": "a", "b": "c", "type": "violence"}, {"a": "a", "b": "c", "type": "love"}],
+        "systems": [{"name": "國小", "link": "strong"}, {"name": ""}],
+    }
+    d = fv.normalize(raw)
+    sexes = {p["relation"] or p["id"]: p["sex"] for p in d["people"]}
+    assert sexes["父"] == "M" and "U" in sexes.values()
+    mom = next(p for p in d["people"] if p["relation"] == "母")
+    dad = next(p for p in d["people"] if p["relation"] == "父")
+    assert mom["x"] < dad["x"] and mom["y"] == dad["y"]            # 照片左右順序、同一代同一排
+    assert mom["age"] == ""                                          # 年齡亂寫就留空
+    assert sum(p["target"] for p in d["people"]) == 1               # 案主只留一位
+    assert len(d["partners"]) == 1 and d["partners"][0]["type"] == "divorced"
+    assert d["children"][0]["parent"] == d["partners"][0]["id"]     # 父母都在 → 接在伴侶線下
+    assert d["children"][1]["type"] == "birth"
+    assert [e["type"] for e in d["emotions"]] == ["violence"]
+    assert [s["name"] for s in d["systems"]] == ["國小"]
+    assert any(p["note"].startswith("（請確認）") for p in d["people"])
+
+
+def test_recognize_uses_local_ollama(monkeypatch):
+    monkeypatch.setenv("AI_MODE", "auto")
+    monkeypatch.setattr(fv, "_ask_ollama", lambda img, mime: {"people": [{"key": "1", "sex": "F", "relation": "案主"}]})
+    data, mode = fv.recognize(PNG, "image/png")
+    assert "本機 Ollama" in mode and data["people"][0]["relation"] == "案主"
+
+    def boom(img, mime):
+        raise OSError("connection refused")
+    monkeypatch.setattr(fv, "_ask_ollama", boom)
+    data, mode = fv.recognize(PNG, "image/png")
+    assert "示範" in mode and len(data["people"]) == 6
