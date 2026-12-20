@@ -168,6 +168,72 @@
     },
   };
 
+  // ---------------------------------------------------------------- 多筆畫
+  // 手繪常常不是一筆畫完（方形分四筆、圓分兩段、X 兩筆、虛線好幾小段），
+  // 先把「時間上連續、位置上靠近」的筆畫收成一組，停筆後再把整組當成一個符號辨識。
+  Object.assign(Recog, {
+    /** 把幾筆畫接成一條：每次找端點離目前尾巴最近的那一筆接上（必要時反過來接）。 */
+    chain(strokes) {
+      if (strokes.length === 1) return strokes[0].slice();
+      const rest = strokes.slice(1).map((s) => s.slice());
+      let out = strokes[0].slice();
+      // 第一筆也可能要反過來，才能接上最近的下一筆
+      const tail = out[out.length - 1], head = out[0];
+      const near = (p) => Math.min(...rest.map((s) => Math.min(dist(p, s[0]), dist(p, s[s.length - 1]))));
+      if (near(head) < near(tail)) out.reverse();
+      while (rest.length) {
+        const end = out[out.length - 1];
+        let best = 0, rev = false, bd = Infinity;
+        rest.forEach((s, i) => {
+          const a = dist(end, s[0]), b = dist(end, s[s.length - 1]);
+          if (a < bd) { bd = a; best = i; rev = false; }
+          if (b < bd) { bd = b; best = i; rev = true; }
+        });
+        const next = rest.splice(best, 1)[0];
+        out = out.concat(rev ? next.reverse() : next);
+      }
+      return out;
+    },
+
+    /** 兩三條差不多平行、差不多一樣長的線（＝親近／過度緊密，生態圖＝強）。回傳條數，不是就回 0。 */
+    parallel(strokes) {
+      if (strokes.length < 2 || strokes.length > 4) return 0;
+      const segs = strokes.map((s) => ({ a: s[0], z: s[s.length - 1], len: pathLen(s), chord: dist(s[0], s[s.length - 1]) }));
+      if (segs.some((g) => g.chord < 30 || g.chord / g.len < 0.85)) return 0;
+      const ang = (g) => Math.atan2(g.z.y - g.a.y, g.z.x - g.a.x);
+      const base = ang(segs[0]);
+      for (const g of segs.slice(1)) {
+        let d = Math.abs(ang(g) - base) % Math.PI;
+        if (d > Math.PI / 2) d = Math.PI - d;
+        if (d > 0.3) return 0;                                   // 方向差超過約 17 度
+        if (Math.abs(g.chord - segs[0].chord) > 0.5 * segs[0].chord) return 0;
+        const mid = { x: (g.a.x + g.z.x) / 2, y: (g.a.y + g.z.y) / 2 };
+        if (distToSeg(mid, segs[0].a, segs[0].z) > 30) return 0;   // 彼此要靠近
+      }
+      return segs.length;
+    },
+
+    /** 好幾小段排成一直線、中間有空隙（＝虛線）。回傳整條線的兩端，不是就回 null。 */
+    dashed(strokes) {
+      if (strokes.length < 3) return null;
+      if (strokes.some((s) => dist(s[0], s[s.length - 1]) > 45)) return null; // 每一小段都短
+      const all = Recog.chain(strokes), a = all[0], z = all[all.length - 1];
+      const L = dist(a, z);
+      if (L < 60 || strokes.some((s) => s.some((p) => distToSeg(p, a, z) > Math.max(10, L * 0.08)))) return null;
+      return { a, z, pts: all };
+    },
+
+    /** 每一筆都在這個框裡面 */
+    allInside(strokes, cx, cy, half) {
+      return strokes.every((s) => s.every((p) => Math.abs(p.x - cx) <= half && Math.abs(p.y - cy) <= half));
+    },
+
+    /** 兩筆短線互相交叉（＝ X） */
+    isX(strokes) {
+      return strokes.length === 2 && strokeCrosses(strokes[1], strokes[0][0], strokes[0][strokes[0].length - 1]);
+    },
+  });
+
   // ================================================================ 畫圖（依資料畫出工整的 SVG）
   function el(tag, attrs, parent) {
     const e = document.createElementNS(NS, tag);
@@ -549,6 +615,96 @@
       return false;
     }
 
+    // 一組多筆畫：先看是不是「只有多筆才成立」的符號，否則接成一筆，照單筆的規則辨識最終形狀
+    function onGroupGeno(strokes) {
+      if (strokes.length === 1) return onStrokeGeno(strokes[0]);
+      const all = strokes.flat(), b = bbox(all);
+      const a0 = strokes[0][0], zN = strokes[strokes.length - 1][strokes[strokes.length - 1].length - 1];
+
+      // 人物裡的記號：兩筆交叉＝過世
+      const host = data.people.find((q) => Recog.allInside(strokes, q.x, q.y, SIZE / 2 + 6));
+      if (host) {
+        const x = Recog.isX(strokes);
+        lastMark = null;
+        applyWithOptions("認成", (x ? ["dead", "ill"] : ["ill", "dead"]).map((k) => k === "dead"
+          ? { label: "已過世 ×", apply: () => { byId(data.people, host.id).deceased = true; } }
+          : { label: "疾病或身障", apply: () => { byId(data.people, host.id).ill = true; } }).concat([{ label: "取消", apply: () => {} }]), host, x);
+        return true;
+      }
+
+      // 伴侶線上的短撇：一撇分居、兩撇離婚、交叉成 X＝喪偶
+      if (b.diag < 80 && !personAt(a0, 6) && !personAt(zN, 6)) {
+        const crossed = data.partners.find((r) => strokes.every((s) => partnerCrossed(s) === r));
+        if (crossed) {
+          const x = Recog.isX(strokes);
+          const order = x ? ["widowed", "divorced", "separated"] : strokes.length >= 2 ? ["divorced", "separated", "widowed"] : ["separated", "divorced", "widowed"];
+          const set = (t) => () => { byId(data.partners, crossed.id).type = t; };
+          applyWithOptions("伴侶關係改成", order.map((t) => ({ label: LABEL.partner[t], apply: set(t) })).concat([{ label: "婚姻", apply: set("marriage") }]),
+            partnerGeom(data, crossed).mid, true);
+          return true;
+        }
+      }
+
+      // 兩人之間兩三條平行線＝親近、過度緊密
+      const n = Recog.parallel(strokes);
+      if (n) {
+        const ends = strokes.map((s) => [personAt(s[0], 24), personAt(s[s.length - 1], 24)]);
+        const [pa, pz] = ends[0];
+        if (pa && pz && pa !== pz && ends.every(([x, y]) => (x === pa && y === pz) || (x === pz && y === pa))) {
+          const add = (type) => () => data.emotions.push({ id: uid("e"), a: pa.id, b: pz.id, type });
+          const opts = n >= 3 ? [["very_close", "過度緊密 ≡"], ["close", "親近 ="]] : [["close", "親近 ="], ["very_close", "過度緊密 ≡"]];
+          applyWithOptions("這幾條線是", opts.map(([t, l]) => ({ label: l, apply: add(t) })), { x: (pa.x + pz.x) / 2, y: (pa.y + pz.y) / 2 }, true);
+          return true;
+        }
+      }
+
+      // 好幾小段排成一條線＝虛線：疏遠、同居，或往下的虛線＝收養
+      const dash = Recog.dashed(strokes);
+      if (dash) {
+        const pa = personAt(dash.a, 24), pz = personAt(dash.z, 24), fromPartner = partnerNear(dash.a) || partnerNear(dash.z);
+        if (pa && pz && pa !== pz) {
+          const vertical = Math.abs(pa.y - pz.y) >= ROW / 2, upper = pa.y <= pz.y ? pa : pz, lower = upper === pa ? pz : pa;
+          const emo = { label: "疏遠（虛線）", apply: () => data.emotions.push({ id: uid("e"), a: pa.id, b: pz.id, type: "distant" }) };
+          const coh = { label: "同居", apply: () => data.partners.push({ id: uid("m"), a: pa.id, b: pz.id, type: "cohabit" }) };
+          const adopt = { label: "收養", apply: () => data.children.push({ id: uid("k"), parent: upper.id, child: lower.id, type: "adopted" }) };
+          applyWithOptions("這條虛線是", vertical ? [adopt, emo] : [emo, coh], { x: (pa.x + pz.x) / 2, y: (pa.y + pz.y) / 2 }, !vertical);
+          return true;
+        }
+        const kid = fromPartner && (partnerNear(dash.a) ? pz : pa);
+        if (kid && ![fromPartner.a, fromPartner.b].includes(kid.id)) {
+          const add = (type) => () => data.children.push({ id: uid("k"), parent: fromPartner.id, child: kid.id, type });
+          applyWithOptions("子女", [{ label: "收養", apply: add("adopted") }, { label: "寄養", apply: add("foster") }, { label: "親生", apply: add("birth") }], kid, true);
+          return true;
+        }
+      }
+
+      // 其他：接成一筆，辨識最終形狀（四筆方形、兩段圓、三筆三角、斷掉的連線或鋸齒）
+      return onStrokeGeno(Recog.chain(strokes));
+    }
+
+    function onGroupEco(strokes) {
+      if (strokes.length === 1) return onStrokeEco(strokes[0]);
+      const touches = (s) => {
+        const a = s[0], z = s[s.length - 1];
+        return (inCenter(a) && systemAt(z)) || (inCenter(z) && systemAt(a)) || null;
+      };
+      const n = Recog.parallel(strokes);
+      const sys = n && touches(strokes[0]);
+      if (sys && strokes.every((st) => touches(st) === sys)) {
+        const set = (link) => () => { byId(data.systems, sys.id).link = link; };
+        applyWithOptions(`與「${sys.name}」的關係`, [{ label: "強（多條線）", apply: set("strong") }, { label: "普通", apply: set("normal") }], { x: (sys.x + ECO.cx) / 2, y: (sys.y + ECO.cy) / 2 }, true);
+        return true;
+      }
+      const dash = Recog.dashed(strokes);
+      const ds = dash && ((inCenter(dash.a) && systemAt(dash.z)) || (inCenter(dash.z) && systemAt(dash.a)));
+      if (ds) {
+        const set = (link) => () => { byId(data.systems, ds.id).link = link; };
+        applyWithOptions(`與「${ds.name}」的關係`, [{ label: "薄弱（虛線）", apply: set("weak") }, { label: "普通", apply: set("normal") }], { x: (ds.x + ECO.cx) / 2, y: (ds.y + ECO.cy) / 2 }, true);
+        return true;
+      }
+      return onStrokeEco(Recog.chain(strokes));
+    }
+
     function onStrokeEco(pts) {
       const b = bbox(pts);
       if (b.diag < 8) return false;
@@ -595,6 +751,8 @@
         return;
       }
       hideChips();
+      clearTimeout(groupTimer);
+      if (group.length && !nearGroup(p)) finishGroup(); // 畫到別處：前一組先辨識
       stroke = [p];
       ink = el("polyline", { class: "gm-ink", points: `${p.x},${p.y}` }, svg);
     });
@@ -620,11 +778,29 @@
       if (!stroke) return;
       const pts = stroke;
       stroke = null;
-      if (ink) ink.remove();
-      const ok = pts.length > 2 && (view === "geno" ? onStrokeGeno(pts) : onStrokeEco(pts));
-      if (!ok && pts.length > 2) say("這一筆沒有認出來：畫圈或方新增成員，或從一個人畫到另一個人連線");
-      else if (ok) { say(""); openPanel(); }
+      if (pts.length < 3) { if (ink) ink.remove(); return; }
+      group.push(pts); groupInk.push(ink); ink = null;
+      clearTimeout(groupTimer);
+      groupTimer = setTimeout(finishGroup, GROUP_WAIT);
     };
+
+    // ---------- 筆畫分組：同一個符號常分好幾筆畫，停筆一下（或畫到別處）才一起辨識
+    const GROUP_WAIT = 900;
+    let group = [], groupInk = [], groupTimer = null;
+    function nearGroup(p) {
+      const b = bbox(group.flat());
+      return p.x > b.x1 - 30 && p.x < b.x2 + 30 && p.y > b.y1 - 30 && p.y < b.y2 + 30;
+    }
+    function finishGroup() {
+      clearTimeout(groupTimer);
+      if (!group.length) return;
+      const strokes = group;
+      groupInk.forEach((n) => n && n.remove());
+      group = []; groupInk = [];
+      const ok = view === "geno" ? onGroupGeno(strokes) : onGroupEco(strokes);
+      if (!ok) say(strokes.length > 1 ? `這 ${strokes.length} 筆沒有認出來：可以重畫，或改用「選取」點人物修改` : "這一筆沒有認出來：畫圈或方新增成員，或從一個人畫到另一個人連線");
+      else { say(""); openPanel(); }
+    }
     svg.addEventListener("pointerup", end);
     svg.addEventListener("pointercancel", end);
 
@@ -667,8 +843,8 @@
         panel.appendChild(h);
         const ul = document.createElement("ul");
         ul.className = "gm-help";
-        (view === "geno" ? ["畫圈＝女、畫方＝男、畫三角＝懷孕或性別不詳", "從一個人畫到另一個人：橫線＝婚姻或關係、直線＝親子、鋸齒＝衝突", "從伴侶線往下畫到孩子＝這段婚姻的子女", "在人物裡畫一撇＝疾病或身障，畫 X＝過世", "在伴侶線上畫一撇＝分居、兩撇＝離婚", "把一個人框起來＝案主，把幾個人圈起來＝同住", "改成「選取」可以拖動位置、點人物填姓名年齡"]
-          : ["在外圍畫圈＝新增一個外部系統", "從中間的案家畫到系統：直線＝有往來、鋸齒＝壓力，再畫一條＝更強", "從系統畫向案家＝資源流向案家", "點系統可以改名稱、強弱與資源內容"]).forEach((t) => { const li = document.createElement("li"); li.textContent = t; ul.appendChild(li); });
+        (view === "geno" ? ["畫圈＝女、畫方＝男、畫三角＝懷孕或性別不詳", "從一個人畫到另一個人：橫線＝婚姻或關係、直線＝親子、鋸齒＝衝突、兩三條平行線＝親近、虛線＝疏遠或同居", "從伴侶線往下畫到孩子＝這段婚姻的子女", "在人物裡畫一撇＝疾病或身障，畫 X＝過世", "在伴侶線上畫一撇＝分居、兩撇＝離婚", "把一個人框起來＝案主，把幾個人圈起來＝同住", "可以分好幾筆畫（例如方形畫四筆、X 畫兩筆、虛線畫好幾小段），停筆約 1 秒才會一起辨識", "改成「選取」可以拖動位置、點人物填姓名年齡"]
+          : ["在外圍畫圈＝新增一個外部系統", "從中間的案家畫到系統：直線＝有往來、鋸齒＝壓力，再畫一條＝更強", "從系統畫向案家＝資源流向案家", "畫兩三條平行線＝強、畫好幾小段虛線＝薄弱", "點系統可以改名稱、強弱與資源內容"]).forEach((t) => { const li = document.createElement("li"); li.textContent = t; ul.appendChild(li); });
         panel.appendChild(ul);
         if (editable) panel.appendChild(field("資料提供者", input(data, "informant", "text", { placeholder: "例如：阿嬤口述" })));
         return;
@@ -725,6 +901,7 @@
 
     // ---------- 工具列
     root.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => {
+      finishGroup();
       view = b.dataset.view; sel = null; hideChips();
       root.querySelectorAll("[data-view]").forEach((x) => x.classList.toggle("is-on", x === b));
       draw(); openPanel();
@@ -741,6 +918,7 @@
     });
     const saveBtn = root.querySelector("[data-act='save']");
     if (saveBtn) saveBtn.addEventListener("click", async () => {
+      finishGroup();
       saveBtn.disabled = true;
       try {
         const r = await fetch(root.dataset.saveUrl, {
