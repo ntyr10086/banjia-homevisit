@@ -1130,8 +1130,10 @@ fieldset.person { background: var(--card); margin: 0; padding: 16px; }
 .fu-list { list-style: none; margin: 0; padding: 0; }
 .fu-list > li { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
 .fu-list > li:last-child { border-bottom: 0; }
-.fu-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.fu-form input[type="text"] { min-width: 16ch; }
+.fu-list > li > div:first-child { flex: 1 1 200px; }
+.fu-form { display: flex; flex: 2 1 420px; flex-wrap: wrap; gap: 8px; align-items: center; }
+.fu-form input[type="text"] { flex: 1 1 16ch; width: auto; }
+.fu-form select { flex: none; width: auto; }
 .reject-reasons { display: grid; gap: 6px; margin: 12px 0 0; padding: 0; border: 0; }
 /* 「不詳」小鈕：放在欄位旁，按一下填入、再按一下清掉 */
 .unk-wrap { display: flex; gap: 6px; align-items: stretch; }
