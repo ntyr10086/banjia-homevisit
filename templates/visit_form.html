@@ -3,7 +3,7 @@
 {% block body_class %}is-task{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>關懷訪視紀錄表・第 {{ seq }} 次</h1>
-  <p>{{ case.case_no }}・{{ case.case_type }}。訪視後一週內完成；評為「不佳」或「極差」的項目要寫說明。</p></div></div>
+  <p>{{ case.case_no }}・{{ case.case_type }}。訪視後一週內完成；評為「不佳」或「極差」的項目要寫說明。現場問不到的欄位按「不詳」，系統會列進待補問，提醒 {{ codes.FOLLOWUP_DAYS }} 天內補問。</p></div></div>
 
 {% if fmap %}
 <details class="card gm-visit" open>
@@ -26,7 +26,7 @@
       <div class="row">
         <div><label>服務日期</label><input type="date" name="visit_date" value="{{ form.visit_date or today }}" required>
           {% if last %}<small class="muted">上次訪視 {{ last.visit_date }}；每次訪視應間隔 1 週以上</small>{% endif %}</div>
-        <div><label>服務地點</label><input type="text" name="place" value="案家" placeholder="案家／其他（敘明地點與原因）"></div>
+        <div><label>服務地點</label><input type="text" name="place" value="案家" data-unknown placeholder="案家／其他（敘明地點與原因）"></div>
         <div><label>聯絡電話、地址</label>
           <select name="contact_changed"><option value="0">同派案單</option><option value="1">與派案單不符（已更新）</option></select></div>
       </div>
@@ -50,10 +50,10 @@
         <div class="mt-2 row">
           <div><label>是否觀察或訪問到兒少</label>
             <select name="saw_child" id="saw-child" required><option value="">請選擇</option><option value="1">是</option><option value="0">否</option></select></div>
-          <div id="no-child-box" class="is-hidden"><label>未見到兒少的原因</label><input type="text" name="no_child_reason" id="no-child-reason"></div>
+          <div id="no-child-box" class="is-hidden"><label>未見到兒少的原因</label><input type="text" name="no_child_reason" id="no-child-reason" data-unknown></div>
         </div>
         <label>兒少意見與觀察</label>
-        <textarea name="child_view" placeholder="兒少自述、情緒、是否單獨會談（呼應兒童權利公約表意權）"></textarea>
+        <textarea name="child_view" data-unknown placeholder="兒少自述、情緒、是否單獨會談（呼應兒童權利公約表意權）"></textarea>
       </fieldset>
     </section>
 
@@ -73,7 +73,7 @@
               <option value="">請選擇</option>
               {% for g, label in codes.GRADES.items() %}<option value="{{ g }}">{{ label }}</option>{% endfor %}
             </select></td>
-            <td><input type="text" name="gnote_{{ i }}" id="gnote_{{ i }}" placeholder="簡述觀察"></td>
+            <td><input type="text" name="gnote_{{ i }}" id="gnote_{{ i }}" placeholder="簡述觀察" data-unknown></td>
           </tr>
           {% endfor %}
         </table>
@@ -98,7 +98,7 @@
           <div class="checks">{% for x in codes.PROTECTION %}<label><input type="checkbox" name="protection" value="{{ x }}" class="protection"> {{ x }}</label>{% endfor %}</div>
           <div class="is-hidden mt-2 notice danger" id="protection-tip">
             送出後系統會<b>立即通知集中篩派案窗口、主管與受案單位窗口</b>，並要求 24 小時內簽收。系統回報不等於法定通報；有立即危險請直接撥打 <b>113</b> 或 <b>110</b>。</div>
-          <label class="mt-2">情形描述</label><textarea name="risk_note" id="risk-note"></textarea>
+          <label class="mt-2">情形描述</label><textarea name="risk_note" id="risk-note" data-unknown></textarea>
         </div>
       </fieldset>
       <fieldset>

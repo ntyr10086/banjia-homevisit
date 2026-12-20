@@ -3,7 +3,10 @@
 {% block content %}
 <div class="page-head"><div><h1>家系圖與生態圖・{{ case.case_no }}</h1>
   <p>{% if fmap %}第 {{ fmap.version }} 版・{{ fmap.drawn_at }} 由 {{ fmap.by_name }} 繪製{% if fmap.informant %}・資料提供：{{ fmap.informant }}{% endif %}{% else %}還沒有畫過。家訪時邊聊邊畫，畫完按「存檔」。{% endif %}</p></div>
-  <a class="btn ghost" href="{{ url_for('case_detail', cid=case._id) }}">回案件</a></div>
+  <div class="btn-row">
+    {% if fmap and me.role in ['worker', 'intern'] and case.status not in ['已結案', '已轉派'] %}<a class="btn" href="{{ url_for('visit_new', cid=case._id) }}">看圖填寫訪視紀錄</a>{% endif %}
+    <a class="btn ghost" href="{{ url_for('case_detail', cid=case._id) }}">回案件</a>
+  </div></div>
 
 {% if photo %}<p class="hint">這一版是拍照辨識後再確認的。<a href="{{ url_for('family_photo_view', pid=photo._id) }}" target="_blank" rel="noopener">看原始照片</a>（會留下查看紀錄，照片 {{ photo.delete_after[:10] }} 自動刪除）</p>{% endif %}
 <section class="card gm" data-genogram data-editable="{{ '1' if can_draw else '0' }}" data-save-url="{{ url_for('family_map_save', cid=case._id) }}">

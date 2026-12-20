@@ -1,15 +1,15 @@
 {% extends "base.html" %}
 {% from "_macros.html" import overview_head %}
-{% block title %}家訪錄音{% endblock %}
+{% block title %}家訪錄音（選用）{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>家訪錄音・{{ case.case_no }}</h1>
+<div class="page-head"><div><h1>家訪錄音（選用）・{{ case.case_no }}</h1>
   <p class="rec-meta">{{ case.case_type }}・家訪社工 <b>{{ user_name(case.worker_id) if case.worker_id else me.name }}</b>{% if case.worker_id and case.worker_id != me._id %}・錄音者 <b>{{ me.name }}</b>（{{ codes.ROLES[me.role] }}）{% endif %}</p>
-  <p>錄音只用來整理訪視紀錄。錄音會加密保存並轉成逐字稿，音檔 {{ days }} 天後自動刪除，只留逐字稿。</p></div>
+  <p>錄音是選用，預設關閉，案主與家屬都同意才能錄。不同意就照常畫家系圖、寫紀錄。音檔加密保存，{{ days }} 天後刪除，只留逐字稿。</p></div>
   <a class="btn ghost" href="{{ url_for('case_detail', cid=case._id) }}">回案件</a></div>
 
 <div class="grid-2">
   <form class="card" id="rec-form" data-upload="{{ url_for('recording_upload', cid=case._id) }}">
-    <h2>1　先取得案家同意</h2>
+    <h2>1　先取得案主與家屬同意</h2>
     <div class="notice">開始前請對案家說明：「為了把今天的談話正確記下來，想錄音。錄音只有我和督導看得到，{{ days }} 天後會刪除，只留下文字紀錄。您可以隨時請我停止。」</div>
     <div class="row cols-2">
       <div><label>家訪社工（錄音者）</label>
@@ -23,8 +23,12 @@
       <div><label for="consent_method">同意方式</label>
         <select name="consent_method" id="consent_method">{% for m in codes.CONSENT_METHODS %}<option>{{ m }}</option>{% endfor %}</select></div>
     </div>
-    <label class="inline"><input type="checkbox" name="informed" value="1" id="informed" required> 已說明錄音目的、誰看得到、保存期限，案家同意錄音</label>
+    <div class="checks consent-checks">
+      <label class="inline"><input type="checkbox" name="informed" value="1" id="informed" required> 已說明錄音目的、誰看得到、保存期限</label>
+      {% for key, label in codes.CONSENT_PARTIES.items() %}<label class="inline"><input type="checkbox" name="{{ key }}" value="1" data-party required> {{ label }}</label>{% endfor %}
+    </div>
 
+    <div id="rec-area" class="rec-off" aria-disabled="true">
     <h2 class="mt-3 rec-step">2　錄音</h2>
     <div class="recorder" id="recorder" aria-live="polite">
       <canvas id="level" width="480" height="56" aria-hidden="true"></canvas>
@@ -45,6 +49,7 @@
     <h2 class="mt-3 rec-step">3　上傳並轉成逐字稿</h2>
     <button type="submit" class="btn w-full" id="btn-upload" disabled>上傳錄音</button>
     <p class="hint" id="upload-msg"></p>
+    </div>
   </form>
 
   <aside class="overview" aria-label="相關資料">

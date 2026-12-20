@@ -10,7 +10,7 @@
 {%- endmacro %}
 
 {% macro status_pill(s) -%}
-  {% set cls = {'待主管簽核': 'warn', '派案退回': 'danger', '待指派': 'warn',
+  {% set cls = {'待主管簽核': 'warn', '派案退回': 'danger', '待指派': 'warn', '社工退件': 'warn',
                 '待約訪': 'warn', '服務中': 'info', '待結案': 'warn', '已結案': 'gray', '已轉派': 'gray',
                 '草稿': 'gray', '待帶領社工審核': 'warn', '待受案單位簽署': 'warn', '待派案窗口審核': 'warn', '待主管覆核': 'warn',
                 '退回': 'danger', '退回修改': 'danger', '核定': 'ok',

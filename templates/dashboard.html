@@ -111,9 +111,9 @@
       </ul>
     </section>
     <section class="card">
-      <h2>{{ {'supervisor': '待簽署派案單', 'window': '被退回的派案單', 'org_window': '待指派關訪員'}[me.role] }}</h2>
+      <h2>{{ {'supervisor': '待簽署派案單', 'window': '被退回的派案單與社工退件', 'org_window': '待指派關訪員'}[me.role] }}</h2>
       {% for c in dispatches %}
-      <p><a href="{{ url_for('case_detail', cid=c._id) }}#dispatch">{{ c.case_no }}</a> <small>{{ c.case_type }}・{{ c.org }}</small></p>
+      <p><a href="{{ url_for('case_detail', cid=c._id) }}#dispatch">{{ c.case_no }}</a> <small>{{ c.case_type }}・{{ c.org }}{% if c.status == '社工退件' %}・社工退件：{{ c.dispatch_signs[-1].comment }}{% endif %}</small></p>
       {% else %}<p class="empty-state">沒有待處理的派案單</p>{% endfor %}
     </section>
     <section class="card">
