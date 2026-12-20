@@ -61,6 +61,15 @@
 </section>
 {% endif %}
 
+<section class="card" id="family">
+  <h2>家系圖與生態圖{% if fmap %} <small>第 {{ fmap.version }} 版・{{ fmap.drawn_at }}・{{ fmap.by_name }}</small>{% endif %}</h2>
+  {% if fmap %}
+  <a href="{{ url_for('family_map', cid=case._id) }}" class="gm-mini-link" aria-label="開啟家系圖與生態圖">
+    <svg class="gm-mini" data-genogram-static="{{ fmap|tojson|forceescape }}" data-which="geno" role="img" aria-label="家系圖"></svg></a>
+  {% else %}<p class="muted">還沒有家系圖。{% if can_draw %}家訪時可以直接在手機上邊聊邊畫。{% endif %}</p>{% endif %}
+  {% if fmap or can_draw %}<div class="btn-row mt-1"><a class="btn {{ 'ghost' if fmap else '' }} small" href="{{ url_for('family_map', cid=case._id) }}">{{ ('更新家系圖與生態圖' if fmap else '畫家系圖與生態圖') if can_draw else '查看家系圖與生態圖' }}</a></div>{% endif %}
+</section>
+
 <div class="grid-2">
   <div>
     <section class="card">
@@ -224,6 +233,7 @@
 {% endif %}
 {% endblock %}
 {% block scripts %}
+<script src="{{ url_for('static', filename='genogram.js') }}"></script>
 <script>
   // 只有「約成」時才顯示約定訪視日期
   const result = document.getElementById("contact-result");

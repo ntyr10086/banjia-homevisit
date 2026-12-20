@@ -5,6 +5,18 @@
 <div class="page-head"><div><h1>關懷訪視紀錄表・第 {{ seq }} 次</h1>
   <p>{{ case.case_no }}・{{ case.case_type }}。訪視後一週內完成；評為「不佳」或「極差」的項目要寫說明。</p></div></div>
 
+{% if fmap %}
+<details class="card gm-visit" open>
+  <summary><b>家系圖與生態圖</b> <small class="muted">第 {{ fmap.version }} 版・{{ fmap.drawn_at }}</small></summary>
+  <svg class="gm-mini mt-1" data-genogram-static="{{ fmap|tojson|forceescape }}" data-which="geno" role="img" aria-label="家系圖"></svg>
+  {% if fmap_summary %}
+  <p class="hint mt-1">可以把家系圖、生態圖整理好的內容帶入「家庭關係」「家庭支持」的說明欄，帶入後請自己確認修改。已經寫了字的欄位不會被蓋掉。</p>
+  <button type="button" class="btn small ghost" id="fill-from-map" data-fill="{{ fmap_summary|tojson|forceescape }}">帶入家系圖整理的內容</button>
+  {% endif %}
+  <a class="btn small ghost" href="{{ url_for('family_map', cid=case._id) }}" target="_blank" rel="noopener">另開視窗更新家系圖</a>
+</details>
+{% endif %}
+
 <form method="post" id="visit-form" data-steps><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
   {% if form.recording_id %}<input type="hidden" name="recording_id" value="{{ form.recording_id }}">
   <div class="notice">訪視摘要已從錄音逐字稿整理帶入，請確認內容正確再送出；其他欄位仍需依現場觀察填寫。</div>{% endif %}
@@ -112,6 +124,19 @@
 </form>
 {% endblock %}
 {% block scripts %}
+<script src="{{ url_for('static', filename='genogram.js') }}"></script>
+<script>
+  // 家系圖整理的內容帶入「家庭關係」「家庭支持」說明欄：只填空白的欄位
+  document.getElementById("fill-from-map")?.addEventListener("click", (e) => {
+    const fill = JSON.parse(e.currentTarget.dataset.fill);
+    let n = 0;
+    for (const [i, text] of Object.entries(fill)) {
+      const box = document.getElementById("gnote_" + i);
+      if (box && !box.value.trim()) { box.value = text; n++; }
+    }
+    showToast(n ? `已帶入 ${n} 個說明欄，請確認內容` : "說明欄都已經有內容，沒有覆蓋");
+  });
+</script>
 <script>
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => document.querySelectorAll(sel);

@@ -18,7 +18,7 @@ MONGO_URI = os.getenv("MONGO_URI", "mongodb://localhost:27017")
 DB_NAME = os.getenv("MONGO_DB", "banjia")
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 
-COLLECTIONS = ["users", "cases", "safety_checks", "visits", "alerts", "closures", "ai_logs", "audit_logs", "recordings", "custody_reports"]
+COLLECTIONS = ["users", "cases", "safety_checks", "visits", "alerts", "closures", "ai_logs", "audit_logs", "recordings", "custody_reports", "family_maps", "family_photos"]
 
 
 def new_id(prefix=""):

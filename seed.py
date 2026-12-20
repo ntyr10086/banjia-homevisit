@@ -45,7 +45,7 @@ def make_visit(case_id, worker_id, seq, days_ago, grades, status="核定", **ext
 def seed(force=False):
     if db.users.count() and not force:
         return
-    for name in ["users", "cases", "safety_checks", "visits", "alerts", "closures", "ai_logs", "audit_logs", "recordings", "custody_reports"]:
+    for name in ["users", "cases", "safety_checks", "visits", "alerts", "closures", "ai_logs", "audit_logs", "recordings", "custody_reports", "family_maps", "family_photos"]:
         getattr(db, name).delete_many({})
     import shutil
     import db as dbmod
@@ -129,6 +129,30 @@ def seed(force=False):
               item("關心照顧者身心狀況", "了解家庭支持"),
               contacts=[{"at": ago(39), "method": "電話", "target": "母", "result": "約成", "appointment": ago(36)[:10], "note": ""}])
     db.visits.insert_one(make_visit(c3, "u_worker1", 1, 36, [2, 2, 2, 3, 1, 2, 2, 2, 3, 3]))
+    # 家系圖與生態圖（第 1 次家訪時畫的；虛構）
+    P = lambda pid, sex, rel, name, age, x, y, **kw: dict(
+        {"id": pid, "sex": sex, "relation": rel, "name": name, "age": age, "x": x, "y": y, "deceased": False,
+         "target": False, "ill": False, "household": False, "caregiver": False, "note": ""}, **kw)
+    db.family_maps.insert_one({
+        "_id": new_id("fm"), "case_id": c3, "case_no": "C115-0072", "version": 1, "drawn_at": ago(36)[:10],
+        "by_id": "u_worker1", "by_name": "王小明", "source": "手繪", "created_at": ago(36), "informant": "母親口述",
+        "people": [P("p1", "M", "外公", "吳志雄", 63, 260, 60, deceased=True, note="三年前病逝"),
+                   P("p2", "F", "外婆", "李秀蓮", 60, 460, 60, note="住鄰里，可幫忙帶"),
+                   P("p3", "F", "母", "吳佳婷", 30, 360, 170, household=True, caregiver=True, note="育嬰留停"),
+                   P("p4", "M", "父", "林冠宇", 32, 600, 170, note="外地工作"),
+                   P("p5", "F", "女", "吳語恩", 1, 480, 280, target=True, household=True)],
+        "partners": [{"id": "m1", "a": "p1", "b": "p2", "type": "widowed"},
+                     {"id": "m2", "a": "p3", "b": "p4", "type": "separated"}],
+        "children": [{"id": "k1", "parent": "m1", "child": "p3", "type": "birth"},
+                     {"id": "k2", "parent": "m2", "child": "p5", "type": "birth"}],
+        "emotions": [{"id": "e1", "a": "p3", "b": "p2", "type": "close"},
+                     {"id": "e2", "a": "p3", "b": "p4", "type": "conflict"}],
+        "systems": [{"id": "s1", "name": "兒科診所", "cat": "formal", "link": "normal", "flow": "to_family", "note": "定期預防接種", "x": 250, "y": 170},
+                    {"id": "s2", "name": "社福中心", "cat": "formal", "link": "weak", "flow": "to_family", "note": "育兒指導員", "x": 720, "y": 160},
+                    {"id": "s3", "name": "母親職場", "cat": "formal", "link": "stress", "flow": "to_system", "note": "留停將期滿", "x": 740, "y": 440},
+                    {"id": "s4", "name": "外婆", "cat": "informal", "link": "strong", "flow": "to_family", "note": "每週幫忙兩天", "x": 240, "y": 450},
+                    {"id": "s5", "name": "社區托育資源中心", "cat": "formal", "link": "none", "flow": "none", "note": "可開發", "x": 480, "y": 540}],
+    })
     db.visits.insert_one(make_visit(c3, "u_worker1", 2, 25, [2, 2, 2, 2, 1, 2, 2, 2, 3, 2]))
     db.visits.insert_one(make_visit(c3, "u_worker1", 3, 12, [1, 2, 2, 2, 1, 1, 1, 2, 2, 2], status="待主管覆核"))
     # 第 4 次由同行的實習生撰寫，先交帶領社工（王小明）審核

@@ -19,6 +19,8 @@ from werkzeug.security import check_password_hash
 
 import codes
 import custody_form as cf
+import family_map as fm
+import family_vision as fv
 import recordings as rec
 import stt
 from ai_assistant import ask_assistant
@@ -396,9 +398,12 @@ def case_detail(user, cid):
                        for w in db.users.find({"role": "worker", "org": case.get("org", "")})]
     recs = [r for r in db.recordings.find({"case_id": cid}, sort=("created_at", -1))
             if can_use_recording(user, r, case)]
+    fmap = latest_family_map(cid)
+    if fmap and not pii_open(user, case):
+        fmap = fm.masked(fmap)
     return render_template("case_detail.html", case=masked_case(user, case), p=p, closure=closure,
                            safety=safety, alerts=alerts, recordings=recs, now_value=now().strftime("%Y-%m-%dT%H:%M"),
-                           org_workers=org_workers)
+                           org_workers=org_workers, fmap=fmap, can_draw=can_draw_family(user, case))
 
 
 @app.route("/cases/<cid>/reveal", methods=["POST"])
@@ -416,6 +421,113 @@ def case_reveal(user, cid):
     audit(user, "查看完整個資", case, reason + (f"：{note}" if note else ""))
     flash(f"已開放完整聯絡資料 {codes.REVEAL_MINUTES} 分鐘，這次查看已記錄", "ok")
     return redirect(url_for("case_detail", cid=cid))
+
+
+# ================================================================ 家系圖與生態圖
+def latest_family_map(cid):
+    items = db.family_maps.find({"case_id": cid}, sort=("version", -1))
+    return items[0] if items else None
+
+
+def can_draw_family(user, case):
+    """承辦關訪員與實習生（帶領社工的案件）可以畫；結案、轉派後只能看。"""
+    return user["role"] in ("worker", "intern") and case["status"] not in ("已結案", "已轉派")
+
+
+@app.route("/cases/<cid>/family")
+@login_required()
+def family_map(user, cid):
+    case = get_case_or_404(user, cid)
+    versions = db.family_maps.find({"case_id": cid}, sort=("version", -1))
+    want = request.args.get("v", type=int)
+    current = next((m for m in versions if m["version"] == want), None) if want else (versions[0] if versions else None)
+    if want and not current:
+        abort(404)
+    shown = current if not current or pii_open(user, case) else fm.masked(current)
+    photo = db.family_photos.find_one({"_id": current["photo_id"]}) if current and current.get("photo_id") else None
+    sync = fm.members_from_map(current, case.get("members")) if current and current is (versions[0] if versions else None) \
+        and user["role"] == "worker" and case.get("worker_id") == user["_id"] else None
+    return render_template("family_map.html", case=masked_case(user, case), fmap=shown, versions=versions, sync=sync,
+                           can_draw=can_draw_family(user, case) and (not want or current is versions[0]),
+                           photo=photo if photo and photo.get("file") and user["role"] in ("worker", "intern", "supervisor") else None,
+                           today=now().strftime("%Y-%m-%d"))
+
+
+@app.route("/cases/<cid>/family", methods=["POST"])
+@login_required("worker", "intern")
+def family_map_save(user, cid):
+    case = get_case_or_404(user, cid)
+    if not can_draw_family(user, case):
+        abort(403)
+    data, errors = fm.clean(request.get_json(silent=True))
+    if errors:
+        return jsonify({"ok": False, "error": "；".join(errors)}), 400
+    old = latest_family_map(cid)
+    data = fm.keep_real_names(data, old)
+    photo_id = str((request.get_json(silent=True) or {}).get("photo_id") or "")
+    photo = db.family_photos.find_one({"_id": photo_id, "case_id": cid}) if photo_id else None
+    doc = dict(data, _id=new_id("fm"), case_id=cid, case_no=case["case_no"],
+               version=(old["version"] + 1) if old else 1, drawn_at=now().strftime("%Y-%m-%d"),
+               by_id=user["_id"], by_name=user["name"], source="拍照辨識" if photo else "手繪",
+               photo_id=photo["_id"] if photo else "", created_at=now_str())
+    db.family_maps.insert_one(doc)
+    audit(user, "更新家系圖與生態圖", case, f"第 {doc['version']} 版，成員 {len(data['people'])} 位")
+    return jsonify({"ok": True, "version": doc["version"], "url": url_for("family_map", cid=cid)})
+
+
+@app.route("/cases/<cid>/family/members", methods=["POST"])
+@login_required("worker")
+def family_sync_members(user, cid):
+    """承辦關訪員確認後，用最新一版家系圖（同住成員＋案主）更新派案單的案家成員。"""
+    case = get_case_or_404(user, cid)
+    current = latest_family_map(cid)
+    if not current or not can_draw_family(user, case):
+        abort(403)
+    members = fm.members_from_map(current, case.get("members"))
+    if not members or sum(m["is_target"] for m in members) != 1:
+        flash("家系圖上要標出案主，並圈出同住的人，才能更新案家成員", "error")
+        return redirect(url_for("family_map", cid=cid))
+    members = [{k: m[k] for k in ("name", "relation", "birth", "is_target", "is_caregiver")} for m in members]
+    db.cases.update_one({"_id": cid}, {"$set": {"members": members}})
+    audit(user, "依家系圖更新案家成員", case, f"第 {current['version']} 版，{len(members)} 位")
+    flash(f"已依家系圖第 {current['version']} 版更新案家成員（{len(members)} 位）", "ok")
+    return redirect(url_for("case_detail", cid=cid))
+
+
+@app.route("/cases/<cid>/family/photo", methods=["POST"])
+@login_required("worker", "intern")
+def family_photo(user, cid):
+    """拍照或掃描手繪的家系圖 → 本機 Ollama 看圖辨識 → 回傳資料放進畫布，社工確認後才存檔。"""
+    case = get_case_or_404(user, cid)
+    if not can_draw_family(user, case):
+        abort(403)
+    f = request.files.get("photo")
+    mime = rec.base_mime(f.mimetype) if f else ""
+    if not f or mime not in fv.ALLOWED_TYPES:
+        return jsonify({"ok": False, "error": "請上傳照片（jpg、png、webp）"}), 400
+    raw = f.read()
+    if not raw or len(raw) > fv.MAX_BYTES:
+        return jsonify({"ok": False, "error": "照片是空的或超過 10 MB"}), 400
+    data, mode = fv.recognize(raw, mime)
+    pid = new_id("ph")
+    db.family_photos.insert_one({"_id": pid, "case_id": cid, "file": rec.save_encrypted(pid, raw), "mime": mime,
+                                 "by_id": user["_id"], "by_name": user["name"], "mode": mode,
+                                 "created_at": now_str(), "delete_after": rec.delete_after()})
+    audit(user, "上傳家系圖照片", case, mode)
+    return jsonify({"ok": True, "data": data, "mode": mode, "photo_id": pid})
+
+
+@app.route("/family-photos/<pid>")
+@login_required("worker", "intern", "supervisor")
+def family_photo_view(user, pid):
+    ph = db.family_photos.find_one({"_id": pid})
+    if not ph or not ph.get("file"):
+        abort(404)
+    case = get_case_or_404(user, ph["case_id"])
+    audit(user, "查看家系圖照片", case)
+    resp = Response(rec.load_decrypted(ph["file"]), mimetype=ph["mime"])
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.route("/audit")
@@ -621,8 +733,12 @@ def visit_new(user, cid):
     r = db.recordings.find_one({"_id": request.args.get("rec", "")})
     if r and r["case_id"] == cid and can_use_recording(user, r, case):
         prefill = {"summary": r.get("summary") or "", "recording_id": r["_id"], "visit_date": r["created_at"][:10]}
+    fmap = latest_family_map(cid)
+    if fmap and not pii_open(user, case):
+        fmap = fm.masked(fmap)
     return render_template("visit_form.html", case=case, seq=seq, form=prefill,
-                           last=last[0] if last else None, today=now().strftime("%Y-%m-%d"))
+                           last=last[0] if last else None, today=now().strftime("%Y-%m-%d"),
+                           fmap=fmap, fmap_summary=fm.summary(fmap))
 
 
 @app.route("/visits/<vid>")
@@ -631,7 +747,12 @@ def visit_detail(user, vid):
     visit = db.visits.find_one({"_id": vid}) or abort(404)
     case = get_case_or_404(user, visit["case_id"])
     history = db.visits.find({"case_id": case["_id"]}, sort=("seq", 1))
-    return render_template("visit_detail.html", v=visit, case=case, history=history)
+    at = visit.get("submitted_at") or now_str()
+    maps = [m for m in db.family_maps.find({"case_id": case["_id"]}, sort=("version", -1)) if m["created_at"] <= at]
+    fmap = maps[0] if maps else None
+    if fmap and not pii_open(user, case):
+        fmap = fm.masked(fmap)
+    return render_template("visit_detail.html", v=visit, case=case, history=history, fmap=fmap)
 
 
 @app.route("/visits/<vid>/review", methods=["POST"])
@@ -1039,6 +1160,11 @@ def purge_expired_recordings():
         if r.get("file") and r["delete_after"] <= now_str():
             rec.delete_file(r["file"])
             db.recordings.update_one({"_id": r["_id"]}, {"$set": {"file": "", "audio_deleted_at": now_str()}})
+            n += 1
+    for ph in db.family_photos.find():  # 家系圖照片同樣到期刪除，只留辨識後的資料
+        if ph.get("file") and ph["delete_after"] <= now_str():
+            rec.delete_file(ph["file"])
+            db.family_photos.update_one({"_id": ph["_id"]}, {"$set": {"file": ""}})
             n += 1
     return n
 
