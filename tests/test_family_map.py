@@ -212,7 +212,7 @@ def test_visit_form_offers_fill_and_detail_shows_map(db, login):
     page = c.get(f"/cases/{case['_id']}/visits/new").get_data(as_text=True)
     assert "帶入家系圖整理的內容" in page and "data-genogram-static" in page
     # 表單不預設：帶入是社工自己按按鈕，說明欄本身是空的
-    assert 'name="gnote_7" id="gnote_7" placeholder="簡述觀察">' in page
+    assert 'name="gnote_7" id="gnote_7" placeholder="簡述觀察" data-unknown>' in page
     visit = db.visits.find({"case_id": case["_id"]}, sort=("seq", -1))[0]
     assert "家系圖" in c.get(f"/visits/{visit['_id']}").get_data(as_text=True)
 

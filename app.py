@@ -225,8 +225,8 @@ def dashboard(user):
         rows.append({"case": c, "p": case_progress(c), "worker": user_name(c["worker_id"])})
     all_cases = visible_cases(user)
     # 只顯示這個角色會遇到的狀態：關訪員、實習生不會看到還沒派出或還沒指派的案件，少放幾格空的統計
-    hidden = {"worker": ["待主管簽核", "派案退回", "待指派"], "intern": ["待主管簽核", "派案退回", "待指派"],
-              "org_window": ["待主管簽核", "派案退回"]}.get(user["role"], [])
+    hidden = {"worker": codes.NOT_DISPATCHED + ["待指派"], "intern": codes.NOT_DISPATCHED + ["待指派"],
+              "org_window": codes.NOT_DISPATCHED}.get(user["role"], [])
     stats = {s: sum(1 for c in all_cases if c["status"] == s) for s in codes.CASE_STATUS if s not in hidden}
     case_map = {c["_id"]: c for c in all_cases}
     role = user["role"]
@@ -245,7 +245,7 @@ def dashboard(user):
     closure_stage = {"org_window": "待受案單位簽署", "window": "待窗口決定", "supervisor": "待主管覆核"}.get(role)
     closures = [cl for cl in db.closures.find({"status": closure_stage}) if cl["case_id"] in case_map] \
         if closure_stage else []
-    dispatch_todo = {"supervisor": ["待主管簽核"], "window": ["派案退回"], "org_window": ["待指派"]}.get(role, [])
+    dispatch_todo = {"supervisor": ["待主管簽核"], "window": ["派案退回", "社工退件"], "org_window": ["待指派"]}.get(role, [])
     dispatches = [c for c in all_cases if c["status"] in dispatch_todo]
     t = now()
     today_label = f"{t:%Y.%m.%d} 週{'一二三四五六日'[t.weekday()]}"
@@ -384,6 +384,60 @@ def case_assign(user, cid):
     return redirect(url_for("case_detail", cid=cid))
 
 
+def can_reject(user, case):
+    """社工評估後不接：還沒訪視過的案件，承辦社工可以直接退回集中篩派案窗口，不用經過受案單位。"""
+    return user["role"] == "worker" and case.get("worker_id") == user["_id"] and case["status"] == "待約訪" \
+        and not db.visits.count({"case_id": case["_id"]})
+
+
+@app.route("/cases/<cid>/reject", methods=["POST"])
+@login_required("worker")
+def case_reject(user, cid):
+    case = get_case_or_404(user, cid)
+    if not can_reject(user, case):
+        abort(400)
+    reason = request.form.get("reason", "")
+    note = request.form.get("note", "").strip()
+    if reason not in codes.REJECT_REASONS or (reason.startswith("其他") and not note):
+        flash("請選擇退件原因；選「其他」時請寫說明", "error")
+        return redirect(url_for("case_detail", cid=cid))
+    text = reason.replace("（請說明）", "") + (f"：{note}" if note else "")
+    sign = {"role": codes.ROLES["worker"], "by": user["name"], "action": "社工退件", "comment": text,
+            "at": now_str(), "signature": ""}
+    db.cases.update_one({"_id": cid}, {"$set": {
+        "status": "社工退件", "worker_id": "", "dispatch_signs": case["dispatch_signs"] + [sign],
+        "rejects": case.get("rejects", []) + [{"by_id": user["_id"], "by": user["name"], "org": case.get("org", ""),
+                                                "reason": reason, "note": note, "at": now_str()}]}})
+    audit(user, "社工退件", case, text)
+    notify_role("window", f"{case['case_no']} 被 {case.get('org', '')} {user['name']} 退件：{text}")
+    notify_role("org_window", f"{case['case_no']} 已由 {user['name']} 退回集中篩派案窗口：{text}", org=case.get("org"))
+    flash(f"已退件給集中篩派案窗口（{text}）", "ok")
+    return redirect(url_for("dashboard"))
+
+
+@app.route("/cases/<cid>/redispatch", methods=["POST"])
+@login_required("window")
+def case_redispatch(user, cid):
+    """社工退件後，集中篩派案窗口改派給其他（或同一個）受案單位，時限重新起算。"""
+    case = get_case_or_404(user, cid)
+    orgs = sorted({u["org"] for u in db.users.find({"role": "org_window"})})
+    org = request.form.get("org", "")
+    if case["status"] != "社工退件" or org not in orgs:
+        abort(400)
+    signature = take_signature()
+    if signature is None:
+        flash(SIGN_MSG, "error")
+        return redirect(url_for("case_detail", cid=cid))
+    sign = {"role": codes.ROLES["window"], "by": user["name"], "action": f"改派到 {org}",
+            "comment": request.form.get("comment", "").strip(), "at": now_str(), "signature": signature}
+    db.cases.update_one({"_id": cid}, {"$set": {"status": "待指派", "org": org, "worker_id": "",
+                                                "dispatch_date": now_str(),
+                                                "dispatch_signs": case["dispatch_signs"] + [sign]}})
+    notify_role("org_window", f"新派案 {case['case_no']}，請指派關訪員", org=org)
+    flash(f"已改派到 {org}", "ok")
+    return redirect(url_for("case_detail", cid=cid))
+
+
 @app.route("/cases/<cid>")
 @login_required()
 def case_detail(user, cid):
@@ -401,9 +455,12 @@ def case_detail(user, cid):
     fmap = latest_family_map(cid)
     if fmap and not pii_open(user, case):
         fmap = fm.masked(fmap)
+    orgs = sorted({u["org"] for u in db.users.find({"role": "org_window"})}) \
+        if user["role"] == "window" and case["status"] == "社工退件" else []
     return render_template("case_detail.html", case=masked_case(user, case), p=p, closure=closure,
                            safety=safety, alerts=alerts, recordings=recs, now_value=now().strftime("%Y-%m-%dT%H:%M"),
-                           org_workers=org_workers, fmap=fmap, can_draw=can_draw_family(user, case))
+                           org_workers=org_workers, fmap=fmap, can_draw=can_draw_family(user, case),
+                           can_reject=can_reject(user, case), orgs=orgs)
 
 
 @app.route("/cases/<cid>/reveal", methods=["POST"])
@@ -678,6 +735,46 @@ def visit_from_form(f, case, user, seq):
     }
 
 
+# ---------------------------------------------------------------- 填「不詳」與補問
+def unknown_fields(visit):
+    """訪視紀錄裡填「不詳」的欄位名稱（現場問不到，之後再打電話補問）。"""
+    u = codes.UNKNOWN
+    labels = [label for key, label in (("place", "服務地點"), ("no_child_reason", "未見到兒少的原因"),
+                                       ("child_view", "兒少意見與觀察"), ("risk_note", "脆弱需求或保護情事描述"))
+              if visit.get(key, "").strip() == u]
+    labels += [f"{a['dim']}・{a['item']}" for a in visit["assessments"] if a["note"].strip() == u]
+    return labels
+
+
+def add_followups(case, visit):
+    if not visit["unknowns"]:
+        return
+    due = (parse(visit["visit_date"]) + timedelta(days=codes.FOLLOWUP_DAYS)).strftime("%Y-%m-%d")
+    items = [{"_id": new_id("fu"), "label": label, "visit_id": visit["_id"], "visit_seq": visit["seq"],
+              "due": due, "status": "待補問", "created_at": now_str(), "answer": "", "method": "", "by": "",
+              "done_at": ""} for label in visit["unknowns"]]
+    current = db.cases.find_one({"_id": case["_id"]}) or case
+    db.cases.update_one({"_id": case["_id"]}, {"$set": {"followups": current.get("followups", []) + items}})
+
+
+@app.route("/cases/<cid>/followups/<fid>", methods=["POST"])
+@login_required("worker", "intern")
+def followup_done(user, cid, fid):
+    """補問到了：把答案記下來，待補問就從時限清單拿掉。"""
+    case = get_case_or_404(user, cid)
+    answer = request.form.get("answer", "").strip()
+    method = request.form.get("method", "")
+    if not answer or answer == codes.UNKNOWN or method not in codes.FOLLOWUP_METHODS:
+        flash("請寫下補問到的內容，並選擇補問方式", "error")
+        return redirect(url_for("case_detail", cid=cid) + "#followups")
+    items = case.get("followups", [])
+    fu = next((x for x in items if x["_id"] == fid and x["status"] == "待補問"), None) or abort(404)
+    fu.update(status="已補問", answer=answer, method=method, by=user["name"], done_at=now_str())
+    db.cases.update_one({"_id": cid}, {"$set": {"followups": items}})
+    flash(f"已記下「{fu['label']}」的補問結果", "ok")
+    return redirect(url_for("case_detail", cid=cid) + "#followups")
+
+
 @app.route("/cases/<cid>/visits/new", methods=["GET", "POST"])
 @login_required("worker", "intern")  # 實習生可以寫紀錄，送出後先交帶領社工審核
 def visit_new(user, cid):
@@ -702,7 +799,9 @@ def visit_new(user, cid):
             flash(f"與 {too_close} 的訪視間隔不到 {codes.VISIT_RULES['min_interval_days']} 天，請填寫加訪原因",
                   "error")
             return render_template("visit_form.html", case=case, seq=seq, form=f, too_close=too_close)
+        visit["unknowns"] = unknown_fields(visit)
         db.visits.insert_one(visit)
+        add_followups(case, visit)
         if visit["recording_id"]:
             db.recordings.update_one({"_id": visit["recording_id"], "case_id": cid}, {"$set": {"visit_id": visit["_id"]}})
         if case["status"] == "待約訪":
@@ -1043,8 +1142,8 @@ def recording_upload(user, cid):
     audio = request.files.get("audio")
     errors = []
     if f.get("informed") != "1" or f.get("consent_method") not in codes.CONSENT_METHODS \
-            or not f.get("consent_by", "").strip():
-        errors.append("請先記錄案家同意錄音（誰同意、同意方式），沒有同意不能錄音")
+            or not f.get("consent_by", "").strip() or any(f.get(k) != "1" for k in codes.CONSENT_PARTIES):
+        errors.append("錄音要先取得案主與家屬同意（勾選雙方同意、寫下誰同意與同意方式），沒有同意不能錄音")
     if not audio or not audio.filename:
         errors.append("沒有收到錄音檔")
     elif rec.base_mime(audio.mimetype) not in rec.ALLOWED_TYPES:
@@ -1059,7 +1158,8 @@ def recording_upload(user, cid):
     doc = {
         "_id": rid, "case_id": cid, "case_no": case["case_no"], "visit_id": "",
         "uploader_id": user["_id"], "uploader_name": user["name"], "uploader_role": user["role"],
-        "consent": {"by": f["consent_by"].strip(), "method": f["consent_method"], "at": now_str()},
+        "consent": {"by": f["consent_by"].strip(), "method": f["consent_method"], "at": now_str(),
+                    "parties": list(codes.CONSENT_PARTIES.values())},
         "file": rec.save_encrypted(rid, raw), "mime": mime, "ext": rec.EXT.get(mime, "webm"), "size": len(raw),
         "duration": int(float(f.get("duration") or 0)), "status": "待轉錄", "transcript": "", "engine": "",
         "summary": "", "summary_mode": "", "error": "", "created_at": now_str(),

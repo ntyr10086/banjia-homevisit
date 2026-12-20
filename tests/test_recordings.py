@@ -12,10 +12,11 @@ def case_by_no(db, no):
     return db.cases.find_one({"case_no": no})
 
 
-def upload(c, case, consent=True, data=FAKE_AUDIO, mime="audio/webm"):
+def upload(c, case, consent=True, data=FAKE_AUDIO, mime="audio/webm", parties=None):
     form = {"audio": (io.BytesIO(data), "visit.webm", mime), "duration": "65"}
     if consent:
         form.update(informed="1", consent_by="母親", consent_method=codes.CONSENT_METHODS[0])
+        form.update({k: "1" for k in (codes.CONSENT_PARTIES if parties is None else parties)})
     return c.post(f"/cases/{case['_id']}/recordings", data=form, content_type="multipart/form-data")
 
 
@@ -23,6 +24,15 @@ def test_upload_requires_consent(db, login):
     case = case_by_no(db, "C115-0098")
     r = upload(login("worker1"), case, consent=False)
     assert r.status_code == 400 and "同意" in r.get_json()["error"]
+    assert db.recordings.count() == 0
+
+
+def test_upload_requires_client_and_family_consent(db, login):
+    """訪談：錄音要先取得案主和家屬同意，只有一方同意不能錄。"""
+    case = case_by_no(db, "C115-0098")
+    for parties in ([], ["consent_client"], ["consent_family"]):
+        r = upload(login("worker1"), case, parties=parties)
+        assert r.status_code == 400 and "案主與家屬" in r.get_json()["error"]
     assert db.recordings.count() == 0
 
 

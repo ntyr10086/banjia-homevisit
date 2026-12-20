@@ -13,7 +13,10 @@
   let recorder = null, chunks = [], blob = null, stream = null, audioCtx = null, analyser = null;
   let elapsed = 0, timer = null, rafId = null;
 
-  const consentOk = () => $("informed").checked && $("consent_by").value.trim() !== "";
+  // 錄音預設關閉：案主、家屬都勾同意，也寫了誰同意，錄音區才打開
+  const parties = [...form.querySelectorAll("[data-party]")];
+  const consentOk = () => $("informed").checked && parties.every((p) => p.checked) && $("consent_by").value.trim() !== "";
+  const recArea = $("rec-area");
   const supported = !!(navigator.mediaDevices && window.MediaRecorder);
 
   function refresh() {
@@ -21,10 +24,16 @@
     btnStart.disabled = !consentOk() || recording || !supported;
     btnUpload.disabled = !consentOk() || !blob || recording;
     if (!supported) hint.textContent = "這個瀏覽器不能錄音（或不是 https 連線），請用下方的「上傳錄音檔」。";
-    else if (!consentOk() && !recording) hint.textContent = "勾選上面的同意後才能開始錄音。";
+    else if (!consentOk() && !recording) hint.textContent = "案主與家屬都同意、勾選上面三項後，才能開始錄音。";
+    else if (!recording && !blob) hint.textContent = "可以開始錄音了。案家要求停止時請立即結束。";
+    if (recArea) {
+      const off = !consentOk() && !recording;
+      recArea.classList.toggle("rec-off", off);
+      recArea.setAttribute("aria-disabled", off ? "true" : "false");
+    }
   }
   ["informed", "consent_by"].forEach((id) => $(id).addEventListener("input", refresh));
-  $("informed").addEventListener("change", refresh);
+  [$("informed"), ...parties].forEach((el) => el.addEventListener("change", refresh));
 
   const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 

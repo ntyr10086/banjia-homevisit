@@ -392,3 +392,32 @@ if (matchMedia("(max-width: 820px)").matches) {
     sel.after(seg);
   });
 }
+
+// 欄位旁的「不詳」鈕：家訪時問不到的先填不詳，送出後系統列成待補問
+document.querySelectorAll("[data-unknown]").forEach((field) => {
+  const UNK = "不詳";
+  const wrap = document.createElement("div");
+  wrap.className = "unk-wrap";
+  field.parentNode.insertBefore(wrap, field);
+  wrap.appendChild(field);
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "unk-btn";
+  btn.textContent = UNK;
+  btn.title = "現場問不到，之後補問";
+  wrap.appendChild(btn);
+  let before = "";
+  const sync = () => {
+    const on = field.value.trim() === UNK;
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+    field.classList.toggle("is-unknown", on);
+    field.readOnly = on;
+  };
+  btn.addEventListener("click", () => {
+    if (field.value.trim() === UNK) { field.value = before; }
+    else { before = field.value; field.value = UNK; }
+    sync();
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  sync();
+});

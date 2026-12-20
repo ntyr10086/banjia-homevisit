@@ -7,26 +7,78 @@
     <h1>{{ case.case_no }}　{{ status_pill(case.status) }}</h1>
     <p>{{ case.case_type }}・受案單位 {{ case.org }}・派案 {{ case.dispatch_date }}・關訪員 {{ user_name(case.worker_id) if case.worker_id else '尚未指派' }}・服務迄 {{ p.service_end }}</p>
   </div>
+  {% set fam_label = ('更新家系圖與生態圖' if fmap else '畫家系圖與生態圖') %}
   {% if me.role == 'worker' and case.status not in ['已結案', '已轉派'] %}
-  <div class="btn-row">
-    <a class="btn ghost" href="{{ url_for('safety_new', cid=case._id) }}">訪前安全評估與報備</a>
-    <a class="btn ghost" href="{{ url_for('recording_new', cid=case._id) }}">家訪錄音</a>
-    <a class="btn" href="{{ url_for('visit_new', cid=case._id) }}">填寫關懷訪視紀錄</a>
-    {% if not closure or (closure.status == '已核定' and closure.decision == '繼續追蹤') %}<a class="btn warn" href="{{ url_for('closure_new', cid=case._id) }}">結案評估</a>{% endif %}
+  <div class="head-actions">
+    <div class="btn-row">
+      <a class="btn" href="{{ url_for('family_map', cid=case._id) }}">{{ fam_label }}</a>
+      <a class="btn ghost" href="{{ url_for('visit_new', cid=case._id) }}">{{ '看圖填寫訪視紀錄' if fmap else '填寫關懷訪視紀錄' }}</a>
+      <a class="btn ghost" href="{{ url_for('safety_new', cid=case._id) }}">訪前安全評估與報備</a>
+      {% if not closure or (closure.status == '已核定' and closure.decision == '繼續追蹤') %}<a class="btn warn" href="{{ url_for('closure_new', cid=case._id) }}">結案評估</a>{% endif %}
+      {% if can_reject %}<button type="button" class="btn ghost" data-open="reject-dialog">評估後不接，退件</button>{% endif %}
+    </div>
+    <p class="more-link">其他：<a href="{{ url_for('recording_new', cid=case._id) }}">家訪錄音</a>（選用，需案主與家屬同意）</p>
   </div>
   {% elif me.role == 'intern' and case.status not in ['已結案', '已轉派'] %}
-  <div>
-    <div class="btn-row"><a class="btn ghost" href="{{ url_for('recording_new', cid=case._id) }}">家訪錄音</a><a class="btn" href="{{ url_for('visit_new', cid=case._id) }}">撰寫訪視紀錄（交帶領社工審核）</a></div>
+  <div class="head-actions">
+    <div class="btn-row">
+      <a class="btn" href="{{ url_for('family_map', cid=case._id) }}">{{ fam_label }}</a>
+      <a class="btn ghost" href="{{ url_for('visit_new', cid=case._id) }}">撰寫訪視紀錄（交帶領社工審核）</a>
+    </div>
+    <p class="more-link">其他：<a href="{{ url_for('recording_new', cid=case._id) }}">家訪錄音</a>（選用，需案主與家屬同意）</p>
     <p class="hint">實習生不能單獨外訪。外訪時請由帶領社工 {{ user_name(me.mentor_id) }} 建立報備並把你列為同行者；你寫的紀錄會先交 {{ user_name(me.mentor_id) }} 審核。</p>
   </div>
   {% endif %}
 </div>
 
+<section class="card" id="family">
+  <h2>家系圖與生態圖{% if fmap %} <small>第 {{ fmap.version }} 版・{{ fmap.drawn_at }}・{{ fmap.by_name }}</small>{% endif %}</h2>
+  {% if fmap %}
+  <a href="{{ url_for('family_map', cid=case._id) }}" class="gm-mini-link" aria-label="開啟家系圖與生態圖">
+    <svg class="gm-mini" data-genogram-static="{{ fmap|tojson|forceescape }}" data-which="geno" role="img" aria-label="家系圖"></svg></a>
+  {% elif can_draw %}
+  <a href="{{ url_for('family_map', cid=case._id) }}" class="gm-empty">
+    <span class="gm-empty-title">還沒有家系圖</span>
+    <span class="hint">進門先邊聊邊畫家系圖和生態圖，回來再看圖填訪視紀錄。點這裡開始畫。</span></a>
+  {% else %}<p class="muted">還沒有家系圖。</p>{% endif %}
+  {% if fmap and not can_draw %}<div class="btn-row mt-1"><a class="btn ghost small" href="{{ url_for('family_map', cid=case._id) }}">查看家系圖與生態圖</a></div>{% endif %}
+</section>
+
+{% set fu_all = case.followups or [] %}
+{% if fu_all %}
+<section class="card" id="followups">
+  <h2>待補問 <small>現場填「不詳」的欄位，{{ codes.FOLLOWUP_DAYS }} 天內補問</small></h2>
+  {% set can_fu = me.role in ['worker', 'intern'] and case.status not in ['已結案', '已轉派'] %}
+  <ul class="fu-list">
+    {% for fu in fu_all if fu.status == '待補問' %}
+    <li>
+      <div><b>{{ fu.label }}</b><br><small class="muted">第 {{ fu.visit_seq }} 次訪視・補問期限 {{ fu.due }}</small></div>
+      {% if can_fu %}
+      <form method="post" action="{{ url_for('followup_done', cid=case._id, fid=fu._id) }}" class="fu-form"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <label class="sr-only" for="fu-a-{{ fu._id }}">補問到的內容</label>
+        <input type="text" name="answer" id="fu-a-{{ fu._id }}" placeholder="補問到的內容" required>
+        <label class="sr-only" for="fu-m-{{ fu._id }}">補問方式</label>
+        <select name="method" id="fu-m-{{ fu._id }}">{% for m in codes.FOLLOWUP_METHODS %}<option>{{ m }}</option>{% endfor %}</select>
+        <button class="btn small ghost">記下補問結果</button>
+      </form>
+      {% endif %}
+    </li>
+    {% else %}<li class="muted">都補問完了。</li>{% endfor %}
+  </ul>
+  {% set done = fu_all|selectattr('status', 'equalto', '已補問')|list %}
+  {% if done %}
+  <details class="mt-1"><summary class="hint">已補問 {{ done|length }} 項</summary>
+    <ul class="timeline">{% for fu in done %}<li><b>{{ fu.label }}</b>：{{ fu.answer }}<small>　{{ fu.method }}・{{ fu.by }}・{{ fu.done_at }}</small></li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+</section>
+{% endif %}
+
 <section class="card" id="dispatch">
   <h2>派案單簽核</h2>
   <ul class="timeline">
     {% for s in case.dispatch_signs %}
-    <li class="{{ 'danger' if s.action == '退回' else '' }}"><b>{{ s.action }}</b>・{{ s.by }}（{{ s.role }}）<small>　{{ s.at }}</small>{% if s.comment %}<br>{{ s.comment }}{% endif %}{{ sign_img(s) }}</li>
+    <li class="{{ 'danger' if s.action == '退回' else 'warn' if s.action == '社工退件' else '' }}"><b>{{ s.action }}</b>・{{ s.by }}（{{ s.role }}）<small>　{{ s.at }}</small>{% if s.comment %}<br>{{ s.comment }}{% endif %}{{ sign_img(s) }}</li>
     {% endfor %}
   </ul>
   {% if me.role == 'supervisor' and case.status == '待主管簽核' %}
@@ -41,6 +93,14 @@
   <form method="post" action="{{ url_for('dispatch_resubmit', cid=case._id) }}" data-sign-form><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="signature">
     <label>修正說明</label><textarea name="comment"></textarea>
     <button class="mt-1 btn" data-sign="確認派案單已修正，重新簽署送主管檢核。">修正後簽名，送主管檢核</button>
+  </form>
+  {% elif me.role == 'window' and case.status == '社工退件' %}
+  <form method="post" action="{{ url_for('case_redispatch', cid=case._id) }}" data-sign-form><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="signature">
+    <p class="notice">{{ case.dispatch_signs[-1].by }} 評估後不接：{{ case.dispatch_signs[-1].comment }}。請改派給其他受案單位。</p>
+    <label for="re-org">改派到</label>
+    <select name="org" id="re-org" required><option value="">請選擇受案單位</option>{% for o in orgs %}<option>{{ o }}</option>{% endfor %}</select>
+    <label for="re-comment">說明</label><input type="text" name="comment" id="re-comment">
+    <button class="mt-1 btn" data-sign="確認改派，簽名後派到新的受案單位，時限重新起算。">簽名改派</button>
   </form>
   {% elif me.role == codes.ASSIGNER_ROLE and case.status not in ['已結案', '已轉派'] + codes.NOT_DISPATCHED %}
   <form method="post" action="{{ url_for('case_assign', cid=case._id) }}" class="btn-row"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
@@ -60,15 +120,6 @@
   {{ deadline_list(p.tasks) }}
 </section>
 {% endif %}
-
-<section class="card" id="family">
-  <h2>家系圖與生態圖{% if fmap %} <small>第 {{ fmap.version }} 版・{{ fmap.drawn_at }}・{{ fmap.by_name }}</small>{% endif %}</h2>
-  {% if fmap %}
-  <a href="{{ url_for('family_map', cid=case._id) }}" class="gm-mini-link" aria-label="開啟家系圖與生態圖">
-    <svg class="gm-mini" data-genogram-static="{{ fmap|tojson|forceescape }}" data-which="geno" role="img" aria-label="家系圖"></svg></a>
-  {% else %}<p class="muted">還沒有家系圖。{% if can_draw %}家訪時可以直接在手機上邊聊邊畫。{% endif %}</p>{% endif %}
-  {% if fmap or can_draw %}<div class="btn-row mt-1"><a class="btn {{ 'ghost' if fmap else '' }} small" href="{{ url_for('family_map', cid=case._id) }}">{{ ('更新家系圖與生態圖' if fmap else '畫家系圖與生態圖') if can_draw else '查看家系圖與生態圖' }}</a></div>{% endif %}
-</section>
 
 <div class="grid-2">
   <div>
@@ -211,6 +262,23 @@
   </aside>
 </div>
 
+{% if can_reject %}
+<dialog id="reject-dialog" class="modal" aria-labelledby="reject-title">
+  <form method="post" action="{{ url_for('case_reject', cid=case._id) }}" class="modal-box"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <h2 id="reject-title">評估後不接，退件</h2>
+    <p class="hint">{{ case.case_no }}・直接退回集中篩派案窗口改派，不用經過受案單位窗口。退件後這個案件會從你的清單移除。</p>
+    <fieldset class="checks reject-reasons"><legend class="sr-only">退件原因</legend>
+      {% for r in codes.REJECT_REASONS %}<label><input type="radio" name="reason" value="{{ r }}" required> {{ r }}</label>{% endfor %}
+    </fieldset>
+    <div class="mt-1"><label for="reject-note">說明</label><input type="text" name="note" id="reject-note" placeholder="選「其他」時必填"></div>
+    <div class="btn-row modal-actions">
+      <button type="button" class="btn ghost" data-close>取消</button>
+      <button class="btn">確定退件</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
+
 {% if can_contact %}
 <dialog id="contact-dialog" class="modal" aria-labelledby="contact-title">
   <form method="post" action="{{ url_for('contact_add', cid=case._id) }}" class="modal-box"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">
@@ -246,7 +314,7 @@
   document.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => {
     const d = document.getElementById(b.dataset.open);
     d.showModal();
-    d.querySelector("input[type=text]")?.focus();
+    d.querySelector("input[type=text], input[type=radio]")?.focus();
   }));
   document.querySelectorAll("dialog [data-close]").forEach((b) => b.addEventListener("click", () => b.closest("dialog").close()));
 </script>

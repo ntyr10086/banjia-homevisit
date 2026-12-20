@@ -93,13 +93,16 @@ def case_progress(case):
     closed = case["status"] in ("已結案", "已轉派")
     if case["status"] in codes.NOT_DISPATCHED:  # 主管還沒簽署派案單，時限不起算
         return {"visits": visits, "visit_count": len(done_visits), "target": d["target_visits"],
-                "tasks": [], "service_end": "—", "pending_review": [], "alerts": []}
+                "tasks": [], "service_end": "—", "pending_review": [], "alerts": [], "followups": []}
     add(f"{d['contact_days']} 日內約訪", dispatched + timedelta(days=d["contact_days"]), contacted or closed)
     add(f"{d['first_visit_days']} 日內首訪", dispatched + timedelta(days=d["first_visit_days"]), bool(visits) or closed)
     for v in visits:
         if v["status"] in codes.VISIT_BEFORE_CENTER:
             add(f"第 {v['seq']} 次紀錄 1 週內送達派案窗口",
                 parse(v["visit_date"]) + timedelta(days=d["record_days"]), False)
+    for fu in case.get("followups", []):  # 填「不詳」的欄位：期限內打電話補問
+        if fu["status"] == "待補問" and not closed:
+            add(f"補問「{fu['label']}」", parse(fu["due"]), False)
     if not closed and case["status"] == "服務中":
         add_month_task(case, done_visits, add)
         add_confirm_tasks(case, add)
@@ -111,6 +114,7 @@ def case_progress(case):
         "tasks": tasks, "service_end": service_end.strftime("%Y-%m-%d"),
         "pending_review": [v for v in visits if v["status"] in codes.VISIT_STAGES],
         "alerts": [t for t in tasks if t["state"] in ("warn", "overdue")],
+        "followups": [fu for fu in case.get("followups", []) if fu["status"] == "待補問"],
     }
 
 
