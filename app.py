@@ -403,7 +403,7 @@ def case_reject(user, cid):
         return redirect(url_for("case_detail", cid=cid))
     text = reason.replace("（請說明）", "") + (f"：{note}" if note else "")
     sign = {"role": codes.ROLES["worker"], "by": user["name"], "action": "社工退件", "comment": text,
-            "at": now_str(), "signature": "", "reason": reason}
+            "at": now_str(), "signature": ""}
     db.cases.update_one({"_id": cid}, {"$set": {
         "status": "社工退件", "worker_id": "", "dispatch_signs": case["dispatch_signs"] + [sign],
         "rejects": case.get("rejects", []) + [{"by_id": user["_id"], "by": user["name"], "org": case.get("org", ""),
@@ -753,7 +753,8 @@ def add_followups(case, visit):
     items = [{"_id": new_id("fu"), "label": label, "visit_id": visit["_id"], "visit_seq": visit["seq"],
               "due": due, "status": "待補問", "created_at": now_str(), "answer": "", "method": "", "by": "",
               "done_at": ""} for label in visit["unknowns"]]
-    db.cases.update_one({"_id": case["_id"]}, {"$set": {"followups": case.get("followups", []) + items}})
+    current = db.cases.find_one({"_id": case["_id"]}) or case
+    db.cases.update_one({"_id": case["_id"]}, {"$set": {"followups": current.get("followups", []) + items}})
 
 
 @app.route("/cases/<cid>/followups/<fid>", methods=["POST"])
